@@ -722,10 +722,44 @@ class HookerTests(HookerServerTestBase):
         self.assertIn("image/svg+xml", hdrs.get("content-type", ""))
         self.assertIn(b"<svg", raw)
 
-        st, _h, auth_html = self._request("GET", "/authorize?client_id=hk_test&redirect_uri=https://gemini.google.com/cb")
+        st, hdrs, auth_html = self._request("GET", "/authorize?client_id=hk_test&redirect_uri=https://gemini.google.com/cb&code_challenge=abc123&code_challenge_method=S256")
         self.assertEqual(st, 200)
         self.assertIn(b"Authorize HookerMCP", auth_html)
         self.assertIn(b"/favicon.svg", auth_html)
+        self.assertIn(b"Gemini Web", auth_html)
+        self.assertIn(b"PKCE S256", auth_html)
+        self.assertIn(b"Approve &amp; Hook In", auth_html)
+        self.assertIn(b'value="deny"', auth_html)
+        self.assertEqual(hdrs.get("x-frame-options"), "DENY")
+        self.assertEqual(hdrs.get("referrer-policy"), "no-referrer")
+        self.assertIn("frame-ancestors 'none'", hdrs.get("content-security-policy", ""))
+        self.assertEqual(hdrs.get("cache-control"), "no-store")
+
+        # Registered DCR client name is surfaced cleanly on /authorize
+        st_reg, _hr, raw_reg = self._request(
+            "POST",
+            "/register",
+            body=json.dumps({"client_name": "Claude Desktop Custom", "redirect_uris": ["https://claude.ai/cb"]}),
+            headers={"Content-Type": "application/json"},
+        )
+        self.assertEqual(st_reg, 201)
+        cid_reg = json.loads(raw_reg)["client_id"]
+        st_c, _hc, html_c = self._request("GET", f"/authorize?client_id={cid_reg}&redirect_uri=https://claude.ai/cb")
+        self.assertEqual(st_c, 200)
+        self.assertIn(b"Claude Desktop Custom", html_c)
+        self.assertIn(b"claude.ai", html_c)
+
+        # Clicking Deny redirects back with RFC 6749 error=access_denied & preserves state
+        st_d, _hd, html_d = self._request(
+            "POST",
+            "/authorize",
+            body=urlencode({"redirect_uri": "https://claude.ai/cb", "state": "xyz99", "decision": "deny"}),
+            headers={"Content-Type": "application/x-www-form-urlencoded"},
+        )
+        self.assertEqual(st_d, 200)
+        self.assertIn(b"Access Denied", html_d)
+        self.assertIn(b"error=access_denied", html_d)
+        self.assertIn(b"state=xyz99", html_d)
 
         # Non-destructive legacy state migration preserves settings, tokens, audit, and snapshots
         legacy_dir = self.base_dir / "legacy_folderpass"

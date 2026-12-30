@@ -570,9 +570,38 @@ class HookerRequestHandler(http.server.BaseHTTPRequestHandler):
             include_cors=include_cors,
         )
 
-    def _send_html(self, status: int, document: str) -> None:
+    def _send_html(
+        self,
+        status: int,
+        document: str,
+        *,
+        extra_headers: Mapping[str, str] | None = None,
+    ) -> None:
         raw = document.encode("utf-8")
-        self._send_bytes(status, raw, content_type="text/html; charset=utf-8")
+        headers = {
+            "Cache-Control": "no-store",
+            "Pragma": "no-cache",
+            "X-Frame-Options": "DENY",
+            "X-Content-Type-Options": "nosniff",
+            "Referrer-Policy": "no-referrer",
+            "Content-Security-Policy": (
+                "default-src 'none'; "
+                "img-src 'self' data:; "
+                "style-src 'unsafe-inline'; "
+                "script-src 'unsafe-inline'; "
+                "form-action 'self'; "
+                "frame-ancestors 'none'; "
+                "base-uri 'none'"
+            ),
+        }
+        if extra_headers:
+            headers.update(extra_headers)
+        self._send_bytes(
+            status,
+            raw,
+            content_type="text/html; charset=utf-8",
+            extra_headers=headers,
+        )
 
     def _send_unauthorized(self, *, head_only: bool = False) -> None:
         www_auth = f'Bearer resource_metadata="{self._base_url()}/.well-known/oauth-protected-resource"'
@@ -862,6 +891,7 @@ class HookerRequestHandler(http.server.BaseHTTPRequestHandler):
         *,
         error_msg: str,
         status: int = HTTPStatus.OK,
+        retry_after_sec: int = 0,
     ) -> None:
         fields = {
             "client_id": qs.get("client_id", [""])[0],
@@ -876,31 +906,146 @@ class HookerRequestHandler(http.server.BaseHTTPRequestHandler):
             f'<input type="hidden" name="{html.escape(k, quote=True)}" value="{html.escape(v, quote=True)}">'
             for k, v in fields.items()
         )
+
+        # Resolve requesting client display info (never leaks server secrets or local paths).
+        client_rec = self.ctx.oauth.get_client(fields["client_id"])
+        raw_client_name = str((client_rec or {}).get("client_name") or "").strip()
+        parsed_redir = urlparse(fields["redirect_uri"]) if fields["redirect_uri"] else None
+        callback_host = (parsed_redir.hostname or "").strip() if parsed_redir else ""
+        callback_scheme = (parsed_redir.scheme or "").lower() if parsed_redir else ""
+        is_https_cb = callback_scheme == "https"
+        if not raw_client_name:
+            host_l = callback_host.lower()
+            if "gemini" in host_l or "google" in host_l:
+                raw_client_name = "Gemini Web"
+            elif "claude" in host_l or "anthropic" in host_l:
+                raw_client_name = "Claude Web"
+            elif "chatgpt" in host_l or "openai" in host_l:
+                raw_client_name = "ChatGPT Web"
+            elif callback_host:
+                raw_client_name = callback_host
+            else:
+                raw_client_name = "Web AI Client"
+
+        pkce_method = (fields["code_challenge_method"] or "S256").upper()
+        has_pkce = bool(fields["code_challenge"])
+        cb_badge_cls = "ok" if is_https_cb else "warn"
+        cb_display = callback_host or "direct-session"
+        client_bar_html = (
+            '<div class="client-bar">'
+            '<div class="client-meta">'
+            '<span class="client-label">Connecting client</span>'
+            f'<div class="client-name">{html.escape(raw_client_name)}</div>'
+            f'<div class="client-host"><span class="dot {cb_badge_cls}"></span>'
+            f'{"https://" if is_https_cb else ""}{html.escape(cb_display)}</div>'
+            "</div>"
+            '<div class="client-tags">'
+            f'<span class="pill {"pkce" if has_pkce else "muted"}">'
+            f'{"PKCE " + html.escape(pkce_method) if has_pkce else "OAuth 2.1"}</span>'
+            "</div>"
+            "</div>"
+        )
+
+        # Live lockout status (covers both POST 429 and GET while locked).
+        lock_sec = max(int(retry_after_sec or 0), self.ctx.oauth.lockout_remaining_sec())
+        if lock_sec > 0 and not error_msg:
+            error_msg = f"Too many failed PIN attempts. Try again in {lock_sec}s."
+
+        err_cls = "err locked" if lock_sec > 0 else "err"
         err_html = (
-            f'<div class="err">{html.escape(error_msg)}</div>' if error_msg else ""
+            f'<div id="auth-err" class="{err_cls}" role="alert" data-retry="{lock_sec}">'
+            f'<span class="err-dot">!</span>'
+            f'<span id="auth-err-text">{html.escape(error_msg)}</span>'
+            "</div>"
+            if error_msg
+            else ""
         )
 
         workspaces = self.ctx.config_loader.get_workspaces()
         show_paths = self.ctx.settings.show_paths_on_auth
-        ws_rows = []
+        ws_cards = []
         for alias in sorted(workspaces):
             spec = workspaces[alias]
             badge_cls = "rw" if spec.is_writable else "ro"
             badge_txt = "RW" if spec.is_writable else "RO"
-            path_part = f" &rarr; <code>{html.escape(str(spec.path))}</code>" if show_paths else ""
-            ws_rows.append(
-                f'<li><span class="badge {badge_cls}">{badge_txt}</span> '
-                f"<code>{html.escape(alias)}</code>{path_part}</li>"
+            path_part = (
+                f'<div class="ws-path" title="{html.escape(str(spec.path), quote=True)}">'
+                f"{html.escape(str(spec.path))}</div>"
+                if show_paths
+                else ""
             )
-        ws_html = "".join(ws_rows) or "<li><em>No workspaces configured</em></li>"
-
-        mode_label = (
-            "Safe Mode (delete / download / shell disabled)"
-            if self.ctx.settings.safe_mode
-            else "Full Mode (includes delete / download / shell)"
+            ws_cards.append(
+                '<div class="ws-item">'
+                '<div class="ws-top">'
+                f'<span class="ws-name">{html.escape(alias)}</span>'
+                f'<span class="badge {badge_cls}">{badge_txt}</span>'
+                "</div>"
+                f"{path_part}"
+                "</div>"
+            )
+        ws_html = (
+            f'<div class="ws-grid">{"".join(ws_cards)}</div>'
+            if ws_cards
+            else '<div class="empty-note">No workspaces configured</div>'
         )
+
+        # Non-blocking bridged stdio MCP server chips.
+        mcp_section_html = ""
+        try:
+            mcp_statuses = self.ctx.mcp_bridge.server_statuses()
+        except Exception:
+            mcp_statuses = []
+        if mcp_statuses:
+            mcp_chips = []
+            for item in mcp_statuses:
+                m_name = str(item.get("name") or "").strip()
+                if not m_name:
+                    continue
+                m_state = str(item.get("state") or "idle").lower()
+                dot_cls = "ok" if m_state in ("running", "ready", "connected") else ("err" if m_state == "error" else "idle")
+                t_cnt = item.get("tool_count")
+                cnt_txt = f' <span class="mcp-cnt">{int(t_cnt)}</span>' if isinstance(t_cnt, int) and t_cnt > 0 else ""
+                mcp_chips.append(
+                    f'<span class="mcp-chip"><span class="dot {dot_cls}"></span>'
+                    f'{html.escape(m_name)}{cnt_txt}</span>'
+                )
+            if mcp_chips:
+                mcp_section_html = (
+                    '<div class="section">'
+                    '<div class="sec-head">'
+                    '<span>Bridged Stdio MCPs</span>'
+                    f'<span class="sec-count">{len(mcp_chips)}</span>'
+                    "</div>"
+                    f'<div class="mcp-wrap">{"".join(mcp_chips)}</div>'
+                    "</div>"
+                )
+
+        # Compact security posture chips.
+        mode_pill_cls = "safe" if self.ctx.settings.safe_mode else "full"
+        mode_pill_txt = "SAFE MODE" if self.ctx.settings.safe_mode else "FULL MODE"
+        mode_desc = (
+            "Read/write scoped workspaces only (delete, download &amp; shell disabled)"
+            if self.ctx.settings.safe_mode
+            else "Includes delete, download &amp; shell tools on RW workspaces"
+        )
+        posture_pills = [f'<span class="pill {mode_pill_cls}">{mode_pill_txt}</span>']
         if self.ctx.settings.allow_sudo:
-            mode_label += " + Native Sudo Elevation (desktop popup required)"
+            posture_pills.append('<span class="pill sudo">SUDO GATE</span>')
+        if self.ctx.settings.redact_secrets:
+            posture_pills.append('<span class="pill shield">SECRET SHIELD</span>')
+        if self.ctx.settings.enable_snapshots:
+            posture_pills.append('<span class="pill snap">UNDO SNAPSHOTS</span>')
+        posture_html = "".join(posture_pills)
+
+        input_extra = " shake" if (error_msg and lock_sec <= 0) else ""
+        disabled_attr = " disabled" if lock_sec > 0 else ""
+        can_deny = validate_redirect_uri(fields["redirect_uri"])
+        deny_btn_html = (
+            '<button type="submit" name="decision" value="deny" formnovalidate class="btn-deny">Deny</button>'
+            if can_deny
+            else ""
+        )
+
         page = f"""<!doctype html>
 <html lang="en">
 <head>
@@ -909,46 +1054,551 @@ class HookerRequestHandler(http.server.BaseHTTPRequestHandler):
   <link rel="icon" type="image/svg+xml" href="/favicon.svg">
   <title>Authorize HookerMCP</title>
   <style>
-    body {{ font-family: system-ui, -apple-system, sans-serif; background: radial-gradient(circle at top, #1b1128 0%, #090b12 72%); color: #e2e8f0; margin: 0; padding: 32px 16px; min-height: 100vh; box-sizing: border-box; }}
-    .card {{ max-width: 520px; margin: 0 auto; background: #141827; border: 1px solid #332645; border-radius: 16px; padding: 28px; box-shadow: 0 14px 36px rgba(0,0,0,.48); }}
-    .brand {{ display: flex; align-items: center; gap: 14px; margin-bottom: 14px; }}
-    .brand img {{ width: 48px; height: 48px; border-radius: 12px; flex-shrink: 0; }}
-    h1 {{ margin: 0; font-size: 21px; color: #f8fafc; letter-spacing: .2px; }}
-    .sub {{ margin: 2px 0 0; font-size: 12px; color: #94a3b8; }}
-    p {{ margin: 8px 0 14px; font-size: 14px; color: #cbd5e1; line-height: 1.5; }}
-    ul {{ list-style: none; padding: 0; margin: 0 0 18px; }}
-    li {{ padding: 6px 0; font-size: 14px; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }}
-    code {{ background: #0b0e18; color: #38bdf8; padding: 2px 7px; border-radius: 5px; font-size: 13px; }}
-    .badge {{ font-size: 11px; font-weight: 700; padding: 2px 6px; border-radius: 4px; }}
-    .rw {{ background: #14532d; color: #86efac; }}
-    .ro {{ background: #1e3a8a; color: #93c5fd; }}
-    .err {{ background: #450a0a; border: 1px solid #dc2626; color: #fecaca; padding: 10px 12px; border-radius: 8px; font-size: 13px; margin-bottom: 14px; }}
-    input[type=password] {{ width: 100%; box-sizing: border-box; padding: 11px 12px; font-size: 16px; background: #0b0e18; color: #f8fafc; border: 1px solid #475569; border-radius: 8px; margin: 6px 0 14px; }}
-    input[type=password]:focus {{ outline: none; border-color: #ff2e88; box-shadow: 0 0 0 2px rgba(255,46,136,.25); }}
-    button {{ width: 100%; padding: 11px 16px; font-size: 15px; font-weight: 700; color: #fff; background: linear-gradient(90deg, #e11d5a 0%, #9333ea 55%, #0891b2 100%); border: 0; border-radius: 8px; cursor: pointer; }}
-    button:hover {{ filter: brightness(1.08); }}
+    :root {{
+      --bg-0: #080a11;
+      --bg-1: #121524;
+      --bg-2: #0d101c;
+      --line: rgba(148, 163, 184, 0.16);
+      --pink: #ff2e88;
+      --purple: #a855f7;
+      --cyan: #22d3ee;
+      --emerald: #34d399;
+      --amber: #fbbf24;
+      --red: #f87171;
+      --text: #f1f5f9;
+      --muted: #94a3b8;
+    }}
+    * {{ box-sizing: border-box; }}
+    body {{
+      font-family: system-ui, -apple-system, 'Segoe UI', Roboto, Ubuntu, sans-serif;
+      background:
+        radial-gradient(640px circle at 12% 8%, rgba(255, 46, 136, 0.18), transparent 60%),
+        radial-gradient(580px circle at 88% 92%, rgba(34, 211, 238, 0.14), transparent 60%),
+        linear-gradient(160deg, #0b0d17 0%, #140e22 50%, #09111c 100%);
+      color: var(--text);
+      margin: 0;
+      padding: 28px 16px;
+      min-height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }}
+    .shell {{
+      width: 100%;
+      max-width: 540px;
+    }}
+    .card {{
+      position: relative;
+      background: rgba(18, 21, 36, 0.88);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      border: 1px solid rgba(255, 255, 255, 0.09);
+      border-radius: 20px;
+      padding: 26px 26px 22px;
+      box-shadow: 0 24px 64px rgba(0, 0, 0, 0.58), 0 0 0 1px rgba(255, 46, 136, 0.08) inset;
+      overflow: hidden;
+    }}
+    .card::before {{
+      content: "";
+      position: absolute;
+      inset: 0 0 auto 0;
+      height: 3px;
+      background: linear-gradient(90deg, var(--pink), var(--purple) 52%, var(--cyan));
+    }}
+    .brand {{
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      margin-bottom: 16px;
+    }}
+    .brand-icon {{
+      width: 54px;
+      height: 54px;
+      border-radius: 14px;
+      flex-shrink: 0;
+      box-shadow: 0 8px 22px rgba(255, 46, 136, 0.25), 0 0 0 1px rgba(255, 255, 255, 0.08);
+    }}
+    .brand-title {{
+      display: flex;
+      align-items: baseline;
+      gap: 8px;
+      flex-wrap: wrap;
+    }}
+    h1 {{
+      margin: 0;
+      font-size: 21px;
+      font-weight: 800;
+      letter-spacing: 0.3px;
+      line-height: 1.15;
+    }}
+    .w-hooker {{ color: #ffe4ef; }}
+    .w-mcp {{ color: #67e8f9; }}
+    .ver {{
+      font-size: 11px;
+      font-weight: 700;
+      color: var(--muted);
+      background: rgba(148, 163, 184, 0.12);
+      border: 1px solid rgba(148, 163, 184, 0.18);
+      padding: 2px 7px;
+      border-radius: 999px;
+    }}
+    .sub {{
+      margin: 4px 0 0;
+      font-size: 12.5px;
+      color: var(--muted);
+    }}
+    .client-bar {{
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      background: rgba(9, 12, 22, 0.72);
+      border: 1px solid var(--line);
+      border-radius: 12px;
+      padding: 11px 14px;
+      margin-bottom: 14px;
+    }}
+    .client-label {{
+      display: block;
+      font-size: 10.5px;
+      text-transform: uppercase;
+      letter-spacing: 0.7px;
+      color: var(--muted);
+      margin-bottom: 2px;
+    }}
+    .client-name {{
+      font-size: 14.5px;
+      font-weight: 700;
+      color: #f8fafc;
+    }}
+    .client-host {{
+      font-size: 12px;
+      color: #94a3b8;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      margin-top: 2px;
+      word-break: break-all;
+    }}
+    .dot {{
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      display: inline-block;
+      flex-shrink: 0;
+    }}
+    .dot.ok {{ background: var(--emerald); box-shadow: 0 0 8px rgba(52, 211, 153, 0.7); }}
+    .dot.warn {{ background: var(--amber); }}
+    .dot.err {{ background: var(--red); }}
+    .dot.idle {{ background: #64748b; }}
+    .posture {{
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin-bottom: 8px;
+    }}
+    .mode-note {{
+      margin: 0 0 16px;
+      font-size: 12px;
+      color: var(--muted);
+    }}
+    .pill {{
+      font-size: 10.5px;
+      font-weight: 700;
+      letter-spacing: 0.45px;
+      padding: 3px 8px;
+      border-radius: 999px;
+      border: 1px solid transparent;
+      white-space: nowrap;
+    }}
+    .pill.safe {{ background: rgba(16, 185, 129, 0.14); color: #6ee7b7; border-color: rgba(16, 185, 129, 0.32); }}
+    .pill.full {{ background: rgba(245, 158, 11, 0.14); color: #fcd34d; border-color: rgba(245, 158, 11, 0.34); }}
+    .pill.sudo {{ background: rgba(239, 68, 68, 0.15); color: #fca5a5; border-color: rgba(239, 68, 68, 0.34); }}
+    .pill.shield {{ background: rgba(34, 211, 238, 0.12); color: #67e8f9; border-color: rgba(34, 211, 238, 0.3); }}
+    .pill.snap {{ background: rgba(168, 85, 247, 0.14); color: #d8b4fe; border-color: rgba(168, 85, 247, 0.32); }}
+    .pill.pkce {{ background: rgba(56, 189, 248, 0.14); color: #7dd3fc; border-color: rgba(56, 189, 248, 0.32); }}
+    .pill.muted {{ background: rgba(148, 163, 184, 0.12); color: #cbd5e1; border-color: rgba(148, 163, 184, 0.2); }}
+    .section {{
+      margin-bottom: 14px;
+    }}
+    .sec-head {{
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 11px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.7px;
+      color: var(--muted);
+      margin-bottom: 8px;
+    }}
+    .sec-count {{
+      background: rgba(148, 163, 184, 0.14);
+      color: #cbd5e1;
+      padding: 1px 7px;
+      border-radius: 999px;
+      font-size: 10.5px;
+    }}
+    .ws-grid {{
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+      gap: 7px;
+      max-height: 158px;
+      overflow-y: auto;
+      padding-right: 2px;
+    }}
+    .ws-item {{
+      background: rgba(9, 12, 22, 0.7);
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      padding: 8px 10px;
+    }}
+    .ws-top {{
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+    }}
+    .ws-name {{
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 12.5px;
+      color: #e2e8f0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }}
+    .ws-path {{
+      margin-top: 4px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 10.5px;
+      color: #64748b;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }}
+    .badge {{
+      font-size: 10px;
+      font-weight: 800;
+      padding: 2px 6px;
+      border-radius: 5px;
+      letter-spacing: 0.4px;
+      flex-shrink: 0;
+    }}
+    .rw {{ background: rgba(20, 83, 45, 0.75); color: #86efac; border: 1px solid rgba(52, 211, 153, 0.3); }}
+    .ro {{ background: rgba(30, 58, 138, 0.75); color: #93c5fd; border: 1px solid rgba(96, 165, 250, 0.3); }}
+    .mcp-wrap {{
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+    }}
+    .mcp-chip {{
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 12px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      color: #e2e8f0;
+      background: rgba(9, 12, 22, 0.72);
+      border: 1px solid rgba(168, 85, 247, 0.28);
+      border-radius: 8px;
+      padding: 4px 9px;
+    }}
+    .mcp-cnt {{
+      font-size: 10.5px;
+      color: #c084fc;
+      font-weight: 700;
+    }}
+    .empty-note {{
+      font-size: 13px;
+      color: var(--muted);
+      font-style: italic;
+      padding: 8px 0;
+    }}
+    .err {{
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      background: rgba(127, 29, 29, 0.38);
+      border: 1px solid rgba(248, 113, 113, 0.55);
+      color: #fecaca;
+      padding: 10px 12px;
+      border-radius: 10px;
+      font-size: 13px;
+      margin-bottom: 14px;
+    }}
+    .err.locked {{
+      background: rgba(120, 53, 15, 0.38);
+      border-color: rgba(251, 191, 36, 0.55);
+      color: #fde68a;
+    }}
+    .err-dot {{
+      width: 20px;
+      height: 20px;
+      border-radius: 50%;
+      background: rgba(248, 113, 113, 0.22);
+      color: #fca5a5;
+      font-weight: 800;
+      font-size: 12px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+    }}
+    .err.locked .err-dot {{
+      background: rgba(251, 191, 36, 0.22);
+      color: #fde68a;
+    }}
+    form {{
+      margin-top: 4px;
+    }}
+    label.pin-lbl {{
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 12.5px;
+      font-weight: 600;
+      color: #cbd5e1;
+      margin-bottom: 6px;
+    }}
+    .pin-hint {{
+      font-size: 11px;
+      font-weight: 400;
+      color: #64748b;
+    }}
+    .pin-wrap {{
+      position: relative;
+      margin-bottom: 14px;
+    }}
+    input.pin-input {{
+      width: 100%;
+      padding: 12px 44px 12px 14px;
+      font-size: 16px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      letter-spacing: 0.8px;
+      background: #090c16;
+      color: #f8fafc;
+      border: 1px solid rgba(148, 163, 184, 0.28);
+      border-radius: 10px;
+      transition: border-color 0.15s ease, box-shadow 0.15s ease;
+    }}
+    input.pin-input::placeholder {{
+      font-family: system-ui, -apple-system, sans-serif;
+      letter-spacing: 0;
+      font-size: 13.5px;
+      color: #475569;
+    }}
+    input.pin-input:focus {{
+      outline: none;
+      border-color: var(--pink);
+      box-shadow: 0 0 0 3px rgba(255, 46, 136, 0.22);
+    }}
+    input.pin-input:disabled {{
+      opacity: 0.5;
+      cursor: not-allowed;
+    }}
+    .eye-btn {{
+      position: absolute;
+      right: 8px;
+      top: 50%;
+      transform: translateY(-50%);
+      background: transparent;
+      border: 0;
+      color: #64748b;
+      width: 32px;
+      height: 32px;
+      border-radius: 7px;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      padding: 0;
+    }}
+    .eye-btn:hover {{
+      color: #e2e8f0;
+      background: rgba(148, 163, 184, 0.12);
+    }}
+    .actions {{
+      display: flex;
+      gap: 10px;
+    }}
+    .btn-approve {{
+      flex: 1;
+      padding: 12px 18px;
+      font-size: 14.5px;
+      font-weight: 700;
+      letter-spacing: 0.2px;
+      color: #ffffff;
+      background: linear-gradient(95deg, #e11d5a 0%, #9333ea 54%, #0891b2 100%);
+      border: 0;
+      border-radius: 10px;
+      cursor: pointer;
+      box-shadow: 0 8px 22px rgba(225, 29, 90, 0.26);
+      transition: transform 0.1s ease, filter 0.15s ease, opacity 0.15s ease;
+    }}
+    .btn-approve:hover:not(:disabled) {{ filter: brightness(1.1); transform: translateY(-1px); }}
+    .btn-approve:active:not(:disabled) {{ transform: translateY(0); }}
+    .btn-approve:disabled {{ opacity: 0.48; cursor: not-allowed; box-shadow: none; }}
+    .btn-deny {{
+      padding: 12px 16px;
+      font-size: 14px;
+      font-weight: 600;
+      color: #cbd5e1;
+      background: rgba(30, 41, 59, 0.72);
+      border: 1px solid rgba(148, 163, 184, 0.22);
+      border-radius: 10px;
+      cursor: pointer;
+      transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+    }}
+    .btn-deny:hover {{
+      background: rgba(127, 29, 29, 0.42);
+      border-color: rgba(248, 113, 113, 0.45);
+      color: #fecaca;
+    }}
+    .foot {{
+      margin-top: 14px;
+      padding-top: 12px;
+      border-top: 1px solid var(--line);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      flex-wrap: wrap;
+      font-size: 11.5px;
+      color: #64748b;
+    }}
+    .foot code {{
+      background: rgba(9, 12, 22, 0.7);
+      color: #94a3b8;
+      padding: 1px 6px;
+      border-radius: 5px;
+      font-size: 11px;
+    }}
+    @keyframes shake {{
+      0%, 100% {{ transform: translateX(0); }}
+      20% {{ transform: translateX(-5px); }}
+      40% {{ transform: translateX(5px); }}
+      60% {{ transform: translateX(-4px); }}
+      80% {{ transform: translateX(3px); }}
+    }}
+    .shake {{ animation: shake 0.36s ease; }}
   </style>
 </head>
 <body>
-  <div class="card">
-    <div class="brand">
-      <img src="/favicon.svg" alt="HookerMCP">
-      <div>
-        <h1>Authorize HookerMCP</h1>
-        <div class="sub">Unified Local Workspace &amp; MCP Hub</div>
+  <main class="shell">
+    <section class="card">
+      <div class="brand">
+        <img class="brand-icon" src="/favicon.svg" alt="HookerMCP">
+        <div>
+          <div class="brand-title">
+            <h1><span class="w-hooker">HOOKER</span><span class="w-mcp">MCP</span></h1>
+            <span class="ver">v{html.escape(__version__)}</span>
+          </div>
+          <div class="sub">Authorize HookerMCP &middot; Unified Local Workspace &amp; MCP Hub</div>
+        </div>
       </div>
-    </div>
-    <p>Mode: <strong>{html.escape(mode_label)}</strong></p>
-    <p>Mounted workspaces accessible after approval:</p>
-    <ul>{ws_html}</ul>
-    {err_html}
-    <form method="POST" action="/authorize">
-      {hidden_inputs}
-      <label for="pin" style="font-size:13px;color:#94a3b8;">Enter local server PIN:</label>
-      <input id="pin" type="password" name="pin" autocomplete="one-time-code" placeholder="PIN from terminal or server env" autofocus required>
-      <button type="submit">Approve &amp; Hook In</button>
-    </form>
-  </div>
+
+      {client_bar_html}
+
+      <div class="posture">{posture_html}</div>
+      <p class="mode-note">{mode_desc}</p>
+
+      <div class="section">
+        <div class="sec-head">
+          <span>Mounted Workspaces</span>
+          <span class="sec-count">{len(workspaces)}</span>
+        </div>
+        {ws_html}
+      </div>
+
+      {mcp_section_html}
+      {err_html}
+
+      <form id="auth-form" method="POST" action="/authorize">
+        {hidden_inputs}
+        <label class="pin-lbl" for="pin">
+          <span>Local Server PIN</span>
+          <span class="pin-hint">Press <code>p</code> in Hooker TUI to copy</span>
+        </label>
+        <div class="pin-wrap">
+          <input id="pin" class="pin-input{input_extra}" type="password" name="pin"
+                 autocomplete="one-time-code" placeholder="Paste or type your server PIN"
+                 autofocus required{disabled_attr}>
+          <button id="toggle-pin" class="eye-btn" type="button" aria-label="Show or hide PIN" title="Show / hide PIN">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M1 12s4-7 11-7 11 7 11 7-4 7-11 7-11-7-11-7z"/>
+              <circle cx="12" cy="12" r="3"/>
+            </svg>
+          </button>
+        </div>
+        <div class="actions">
+          {deny_btn_html}
+          <button id="approve-btn" class="btn-approve" type="submit" name="decision" value="approve"{disabled_attr}>
+            Approve &amp; Hook In
+          </button>
+        </div>
+      </form>
+
+      <div class="foot">
+        <span>Rotating PIN revokes all sessions</span>
+        <span><code>hooker config set pin</code></span>
+      </div>
+    </section>
+  </main>
+  <script>
+    (function () {{
+      var pin = document.getElementById("pin");
+      var eye = document.getElementById("toggle-pin");
+      var form = document.getElementById("auth-form");
+      var approve = document.getElementById("approve-btn");
+      var err = document.getElementById("auth-err");
+      var errText = document.getElementById("auth-err-text");
+
+      if (eye && pin) {{
+        eye.addEventListener("click", function () {{
+          var showing = pin.type === "text";
+          pin.type = showing ? "password" : "text";
+          eye.style.color = showing ? "" : "#67e8f9";
+          pin.focus();
+        }});
+      }}
+
+      if (form && approve) {{
+        form.addEventListener("submit", function (ev) {{
+          var submitter = ev.submitter;
+          if (submitter && submitter.value === "deny") {{
+            return;
+          }}
+          if (approve.disabled) {{
+            ev.preventDefault();
+            return;
+          }}
+          approve.textContent = "Hooking in...";
+          approve.style.opacity = "0.75";
+        }});
+      }}
+
+      if (err && errText) {{
+        var secs = parseInt(err.getAttribute("data-retry") || "0", 10);
+        if (secs > 0) {{
+          var tick = function () {{
+            if (secs <= 0) {{
+              err.style.display = "none";
+              if (pin) {{ pin.disabled = false; pin.focus(); }}
+              if (approve) {{ approve.disabled = false; }}
+              return;
+            }}
+            var m = Math.floor(secs / 60);
+            var s = secs % 60;
+            var fmt = m > 0 ? (m + "m " + (s < 10 ? "0" : "") + s + "s") : (s + "s");
+            errText.textContent = "Too many failed PIN attempts. Try again in " + fmt + ".";
+            secs -= 1;
+            window.setTimeout(tick, 1000);
+          }};
+          tick();
+        }}
+      }}
+    }})();
+  </script>
 </body>
 </html>"""
         self._send_html(status, page)
@@ -988,6 +1638,24 @@ class HookerRequestHandler(http.server.BaseHTTPRequestHandler):
             )
             return
 
+        decision = form.get("decision", ["approve"])[0].strip().lower()
+        state = form.get("state", [""])[0]
+        callback_host = (urlparse(redirect_uri).hostname or "your AI client").strip()
+
+        if decision == "deny":
+            params = {"error": "access_denied", "error_description": "User denied authorization."}
+            if state:
+                params["state"] = state
+            sep = "&" if "?" in redirect_uri else "?"
+            location = f"{redirect_uri}{sep}{urlencode(params)}"
+            self.ctx.audit.log("auth_denied", ok=False, error="user denied")
+            self._render_authorize_redirect(
+                location=location,
+                approved=False,
+                callback_host=callback_host,
+            )
+            return
+
         pin = form.get("pin", [""])[0]
         pin_res = self.ctx.oauth.check_pin(pin)
         if not pin_res.ok:
@@ -997,6 +1665,7 @@ class HookerRequestHandler(http.server.BaseHTTPRequestHandler):
                     form,
                     error_msg=f"Too many failed PIN attempts. Try again in {pin_res.retry_after_sec}s.",
                     status=HTTPStatus.TOO_MANY_REQUESTS,
+                    retry_after_sec=pin_res.retry_after_sec,
                 )
             else:
                 self.ctx.audit.log("auth_failed", ok=False, error="incorrect PIN")
@@ -1015,25 +1684,112 @@ class HookerRequestHandler(http.server.BaseHTTPRequestHandler):
             scope=form.get("scope", ["mcp:tools"])[0],
         )
         params = {"code": code}
-        state = form.get("state", [""])[0]
         if state:
             params["state"] = state
         sep = "&" if "?" in redirect_uri else "?"
         location = f"{redirect_uri}{sep}{urlencode(params)}"
         self.ctx.audit.log("auth_granted", ok=True)
+        self._render_authorize_redirect(
+            location=location,
+            approved=True,
+            callback_host=callback_host,
+        )
 
+    def _render_authorize_redirect(
+        self,
+        *,
+        location: str,
+        approved: bool,
+        callback_host: str,
+    ) -> None:
         safe_attr = html.escape(location, quote=True)
         safe_js = json.dumps(location)
+        title = "Hooked In — HookerMCP" if approved else "Access Denied — HookerMCP"
+        heading = "Hooked In!" if approved else "Access Denied"
+        accent = "#34d399" if approved else "#f87171"
+        ring_bg = "rgba(52, 211, 153, 0.14)" if approved else "rgba(248, 113, 113, 0.14)"
+        glyph = (
+            '<polyline points="20 6 9 17 4 12"/>'
+            if approved
+            else '<line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/>'
+        )
+        subtitle = (
+            f"Authorization approved. Returning to <strong>{html.escape(callback_host)}</strong>..."
+            if approved
+            else f"Authorization cancelled. Returning to <strong>{html.escape(callback_host)}</strong>..."
+        )
         redirect_html = f"""<!doctype html>
 <html lang="en">
 <head>
   <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
   <meta http-equiv="refresh" content="0;url={safe_attr}">
-  <title>Authorization Approved</title>
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg">
+  <title>{title}</title>
+  <style>
+    body {{
+      font-family: system-ui, -apple-system, 'Segoe UI', sans-serif;
+      background:
+        radial-gradient(560px circle at 18% 12%, rgba(255, 46, 136, 0.16), transparent 60%),
+        radial-gradient(520px circle at 84% 88%, rgba(34, 211, 238, 0.14), transparent 60%),
+        #090b12;
+      color: #f1f5f9;
+      margin: 0;
+      padding: 24px 16px;
+      min-height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      box-sizing: border-box;
+    }}
+    .card {{
+      width: 100%;
+      max-width: 420px;
+      text-align: center;
+      background: rgba(18, 21, 36, 0.9);
+      border: 1px solid rgba(255, 255, 255, 0.09);
+      border-radius: 18px;
+      padding: 32px 26px;
+      box-shadow: 0 20px 56px rgba(0, 0, 0, 0.55);
+    }}
+    .ring {{
+      width: 60px;
+      height: 60px;
+      border-radius: 50%;
+      margin: 0 auto 16px;
+      background: {ring_bg};
+      border: 2px solid {accent};
+      color: {accent};
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }}
+    h1 {{ margin: 0 0 8px; font-size: 22px; font-weight: 800; }}
+    p {{ margin: 0 0 18px; font-size: 14px; color: #94a3b8; line-height: 1.5; }}
+    strong {{ color: #e2e8f0; }}
+    a.fallback {{
+      display: inline-block;
+      padding: 10px 16px;
+      border-radius: 9px;
+      background: rgba(34, 211, 238, 0.12);
+      border: 1px solid rgba(34, 211, 238, 0.35);
+      color: #67e8f9;
+      text-decoration: none;
+      font-size: 13px;
+      font-weight: 600;
+    }}
+    a.fallback:hover {{ background: rgba(34, 211, 238, 0.2); }}
+  </style>
 </head>
-<body style="font-family:system-ui,sans-serif;text-align:center;margin-top:80px;color:#0f172a;">
-  <p>Authorization approved. Returning to your AI client...</p>
-  <p><a href="{safe_attr}">Click here if you are not redirected automatically</a></p>
+<body>
+  <div class="card">
+    <div class="ring">
+      <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">{glyph}</svg>
+    </div>
+    <h1>{heading}</h1>
+    <p>{subtitle}</p>
+    <a class="fallback" href="{safe_attr}">Continue to {html.escape(callback_host)} &rarr;</a>
+  </div>
   <script>window.location.replace({safe_js});</script>
 </body>
 </html>"""

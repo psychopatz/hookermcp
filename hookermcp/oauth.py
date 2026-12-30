@@ -221,6 +221,23 @@ class OAuthStore:
             self._save_locked()
         return dict(record)
 
+    def get_client(self, client_id: str) -> dict[str, Any] | None:
+        """Return a shallow copy of registered OAuth client metadata, if known."""
+        cid = str(client_id or "").strip()
+        if not cid:
+            return None
+        with self._lock:
+            rec = self._clients.get(cid)
+            return dict(rec) if isinstance(rec, dict) else None
+
+    def lockout_remaining_sec(self) -> int:
+        """Return remaining PIN lockout seconds (0 if not locked)."""
+        now = self._now()
+        with self._lock:
+            if self._locked_until > now:
+                return max(1, int(self._locked_until - now))
+            return 0
+
     def update_pin(self, new_pin: str) -> None:
         """Rotate the active OAuth PIN at runtime (invalidates active OAuth sessions, preserves Local/LAN token)."""
         cleaned = str(new_pin or "").strip()
