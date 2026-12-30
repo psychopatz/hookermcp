@@ -1,4 +1,4 @@
-"""Zero-dependency, mouse-clickable terminal UI (TUI) for FolderPass MCP.
+"""Zero-dependency, mouse-clickable terminal UI (TUI) for HookerMCP.
 
 Purely visual display layer — never touches MCP payloads or LLM tool results.
 Supports:
@@ -275,8 +275,8 @@ class TuiEvent:
         return "\n".join(lines)
 
 
-class FolderPassTUI:
-    """Alternate-screen, mouse-interactive live feed for FolderPass MCP."""
+class HookerTUI:
+    """Alternate-screen, mouse-interactive live feed for HookerMCP."""
 
     def __init__(
         self,
@@ -901,7 +901,7 @@ class FolderPassTUI:
             self._start_edit(spec.key)
 
     def _build_header_bar(self, width: int, exps: list[Any] | None = None) -> str:
-        """Row 1: Single streamlined bar — clickable FolderPass brand on left, compact live endpoints indicator on right."""
+        """Row 1: Single streamlined bar — clickable HookerMCP brand on left, compact live endpoints indicator on right."""
         self._get_current_settings()
         dot = f"{_GREEN}●{_RESET}{_BG_HEADER}"
         ver_str = f" v{self._version}" if self._version else ""
@@ -913,9 +913,9 @@ class FolderPassTUI:
         if self._allow_sudo:
             mode_part += f"{_GRAY}·{_RESET}{_BG_HEADER}{_RED}SUDO{_RESET}{_BG_HEADER}"
 
-        brand_full = f" {dot} {_CYAN}{_BOLD}FolderPass{_RESET}{_BG_HEADER}{_GRAY}{ver_str}{_RESET}{_BG_HEADER}{mode_part}"
-        brand_mid = f" {dot} {_CYAN}{_BOLD}FolderPass{_RESET}{_BG_HEADER}{_GRAY}{ver_str}{_RESET}{_BG_HEADER}"
-        brand_short = f" {dot} {_CYAN}{_BOLD}FolderPass{_RESET}{_BG_HEADER}"
+        brand_full = f" {dot} {_CYAN}{_BOLD}HookerMCP{_RESET}{_BG_HEADER}{_GRAY}{ver_str}{_RESET}{_BG_HEADER}{mode_part}"
+        brand_mid = f" {dot} {_CYAN}{_BOLD}HookerMCP{_RESET}{_BG_HEADER}{_GRAY}{ver_str}{_RESET}{_BG_HEADER}"
+        brand_short = f" {dot} {_CYAN}{_BOLD}Hooker{_RESET}{_BG_HEADER}"
 
         showing = self._showing_banner()
         toggle_chip = (" ▴ " if showing else " ▾ ") if width < 32 else (" ▴ Hub " if showing else " ▾ Hub ")
@@ -929,7 +929,7 @@ class FolderPassTUI:
             brand = brand_short
 
         brand_vis = _visible_len(brand)
-        # Clicking the FolderPass brand/icon toggles the Banner Overlay
+        # Clicking the HookerMCP brand/icon toggles the Banner Overlay
         self._action_hitmap.append((1, 1, min(width, brand_vis), "toggle_banner"))
 
         gap = max(1, width - brand_vis - right_vis)
@@ -1454,7 +1454,7 @@ class FolderPassTUI:
             return _join_clickable([(mode_txt, "toggle_setting:allow_unsafe")], lead_pad=1)
 
         def _make_title_row(card_row_idx: int) -> str:
-            title_text = "F O L D E R P A S S   M C P" if inner_w >= 38 else "FolderPass MCP"
+            title_text = "H O O K E R   M C P" if inner_w >= 38 else "HookerMCP"
             title = f"  {_CYAN}{_BOLD}{title_text}{_RESET}{_BG_BANNER}"
             cfg_lbl = " ⚙ Settings " if inner_w >= 54 else (" ⚙ " if inner_w >= 24 else "")
             right_chips: list[tuple[str, str]] = []
@@ -1760,7 +1760,7 @@ class FolderPassTUI:
             n_tun = self._active_tunnel_count()
             tun_txt = f" & {n_tun} active tunnel{'s' if n_tun != 1 else ''}" if n_tun > 0 else ""
             qk = self._confirm_quit_key or "Ctrl+C"
-            msg_full = f" ⚠ Press {qk} again to stop FolderPass{tun_txt}  (Esc cancels) "
+            msg_full = f" ⚠ Press {qk} again to stop HookerMCP{tun_txt}  (Esc cancels) "
             msg_mid = f" ⚠ {qk} again to quit ({n_tun} tunnel{'s' if n_tun != 1 else ''}) " if n_tun > 0 else f" ⚠ Press {qk} again to quit "
             msg_min = f" ⚠ {qk} again to quit "
             msg = msg_full if len(msg_full) <= width else (msg_mid if len(msg_mid) <= width else msg_min)

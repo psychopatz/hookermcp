@@ -407,7 +407,7 @@ class DriftGuard:
                 self._last_hint_at = now
                 self._recent.clear()
                 return (
-                    f"[FolderPass hint: {streak} sequential standalone calls detected — "
+                    f"[HookerMCP hint: {streak} sequential standalone calls detected — "
                     "combine multiple reads, searches, listings, commands, or small targeted edits into one `batch_ops` call "
                     "(keep `write_file` and large multi-KB edits standalone) to conserve your per-turn tool limit.]"
                 )

@@ -14,18 +14,18 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
-from folderpass.audit import AuditLogger
-from folderpass.config import ServerSettings, WorkspaceConfigLoader, WorkspaceSpec
-from folderpass.console import TerminalActivityLogger
-from folderpass.elevation import (
+from hookermcp.audit import AuditLogger
+from hookermcp.config import ServerSettings, WorkspaceConfigLoader, WorkspaceSpec
+from hookermcp.console import TerminalActivityLogger
+from hookermcp.elevation import (
     ElevationError,
     NativeElevator,
     check_command_policy,
 )
-from folderpass.redactor import SecretRedactor
-from folderpass.server import FolderPassContext
-from folderpass.snapshots import SnapshotStore
-from folderpass.tools import ToolExecutionError, ToolRegistry
+from hookermcp.redactor import SecretRedactor
+from hookermcp.server import HookerContext
+from hookermcp.snapshots import SnapshotStore
+from hookermcp.tools import ToolExecutionError, ToolRegistry
 
 
 def _cp(rc: int = 0, stdout: str = "", stderr: str = "") -> subprocess.CompletedProcess[str]:
@@ -466,7 +466,7 @@ class ToolRegistrySudoIntegrationTests(unittest.TestCase):
             sudo_approval_timeout=45,
             sudo_deny_cooldown=15,
         )
-        ctx = FolderPassContext(settings)
+        ctx = HookerContext(settings)
         self.assertTrue(ctx.tools.allow_sudo)
         self.assertIsNotNone(ctx.tools.on_sudo_pending)
         self.assertEqual(ctx.elevator.approval_timeout_sec, 45)

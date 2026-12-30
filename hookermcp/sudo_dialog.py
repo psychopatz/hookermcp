@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Native GTK 3 (+ optional GtkSourceView) dark approval dialog for FolderPass MCP.
+"""Native GTK 3 (+ optional GtkSourceView) dark approval dialog for HookerMCP.
 
 Reads a JSON payload from stdin so sensitive command text is never exposed in
 process command-line arguments (`ps`).
@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import json
 import sys
+from pathlib import Path
 from typing import Any
 
 import gi
@@ -236,7 +237,7 @@ button.fp-btn-approve-high:hover {
 
 class SudoApprovalWindow(Gtk.Window):
     def __init__(self, payload: dict[str, Any]) -> None:
-        super().__init__(title="FolderPass MCP — Admin Privilege Request")
+        super().__init__(title="HookerMCP — Admin Privilege Request")
         self.decision_code = 10  # Fail-closed default: Denied
 
         workspace = str(payload.get("workspace") or "")
@@ -267,7 +268,14 @@ class SudoApprovalWindow(Gtk.Window):
         self.set_keep_above(True)
         self.set_urgency_hint(True)
         self.set_resizable(True)
-        self.set_icon_name("dialog-password")
+        _repo_icon = Path(__file__).resolve().parent.parent / "assets" / "hookermcp-icon.png"
+        if _repo_icon.is_file():
+            try:
+                self.set_icon_from_file(str(_repo_icon))
+            except Exception:
+                self.set_icon_name("hookermcp")
+        else:
+            self.set_icon_name("hookermcp")
 
         self.connect("delete-event", self._on_deny)
         self.connect("key-press-event", self._on_key_press)
@@ -280,7 +288,17 @@ class SudoApprovalWindow(Gtk.Window):
         header.get_style_context().add_class("fp-header-high" if high_risk else "fp-header")
 
         icon_name = "dialog-warning" if high_risk else "dialog-password"
-        icon = Gtk.Image.new_from_icon_name(icon_name, Gtk.IconSize.DIALOG)
+        icon = None
+        if not high_risk and _repo_icon.is_file():
+            try:
+                from gi.repository import GdkPixbuf  # type: ignore
+
+                pb = GdkPixbuf.Pixbuf.new_from_file_at_scale(str(_repo_icon), 48, 48, True)
+                icon = Gtk.Image.new_from_pixbuf(pb)
+            except Exception:
+                icon = None
+        if icon is None:
+            icon = Gtk.Image.new_from_icon_name(icon_name, Gtk.IconSize.DIALOG)
         header.pack_start(icon, False, False, 0)
 
         title_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
@@ -288,7 +306,7 @@ class SudoApprovalWindow(Gtk.Window):
         title_lbl.set_xalign(0.0)
         title_lbl.get_style_context().add_class("fp-title")
 
-        sub_lbl = Gtk.Label(label="FolderPass MCP is requesting root (uid 0) execution via OS authentication")
+        sub_lbl = Gtk.Label(label="HookerMCP is requesting root (uid 0) execution via OS authentication")
         sub_lbl.set_xalign(0.0)
         sub_lbl.get_style_context().add_class("fp-subtitle")
 
@@ -427,7 +445,7 @@ class SudoApprovalWindow(Gtk.Window):
         body.pack_start(code_frame, True, True, 0)
 
         note = Gtk.Label(
-            label="Note: FolderPass pre-edit file snapshots do not cover arbitrary root shell changes."
+            label="Note: HookerMCP pre-edit file snapshots do not cover arbitrary root shell changes."
         )
         note.set_xalign(0.0)
         note.get_style_context().add_class("fp-note")

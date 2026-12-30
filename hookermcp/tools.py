@@ -21,6 +21,7 @@ from pathlib import Path, PurePosixPath
 from typing import Any, Mapping, Sequence
 from urllib.parse import urlsplit
 
+from . import __version__
 from .audit import AuditLogger
 from .batch import (
     BATCH_EXCLUDED_TOOLS,
@@ -464,7 +465,7 @@ class ToolRegistry:
             },
             {
                 "name": "list_snapshots",
-                "description": "List recent automatic pre-edit snapshots available for local rollback (`folderpass undo`).",
+                "description": "List recent automatic pre-edit snapshots available for local rollback (`hooker undo`).",
                 "inputSchema": {
                     "type": "object",
                     "properties": {"limit": {"type": "integer", "minimum": 1, "maximum": 50, "default": 10}},
@@ -1303,7 +1304,7 @@ class ToolRegistry:
             raise ToolExecutionError(f"Destination '{rel_posix}' is a directory")
 
         opener = urllib.request.build_opener(_SafeRedirectHandler())
-        req = urllib.request.Request(url, headers={"User-Agent": "folderpass-mcp/0.1.0"})
+        req = urllib.request.Request(url, headers={"User-Agent": f"hookermcp/{__version__}"})
         try:
             with opener.open(req, timeout=20) as resp:
                 data = resp.read(MAX_DOWNLOAD_BYTES + 1)
@@ -1840,10 +1841,10 @@ class ToolRegistry:
             f"{int(round(total_ms))}ms | {approx_total_chars:,}/{max_chars:,} chars"
         )
         if snap_ids:
-            header += f"\nSnapshots: {len(snap_ids)} file(s) — rollback all with `folderpass undo --batch {batch_id}`"
+            header += f"\nSnapshots: {len(snap_ids)} file(s) — rollback all with `hooker undo --batch {batch_id}`"
         if total_mutating_chars > WARN_BATCH_MUTATING_PAYLOAD_CHARS:
             header += (
-                f"\n[FolderPass note: large mutating batch ({total_mutating_chars:,} chars) succeeded — "
+                f"\n[HookerMCP note: large mutating batch ({total_mutating_chars:,} chars) succeeded — "
                 "prefer standalone `write_file` or large `replace_in_file` calls for very large payloads to reduce nested-JSON truncation risk.]"
             )
 

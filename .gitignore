@@ -15,6 +15,9 @@ venv/
 node_modules/
 
 # Local config, credentials & runtime state
+.hookermcp/
+.hookermcp-state/
+.hookermcp-pin
 .folderpass/
 .folderpass-state/
 .folderpass-pin

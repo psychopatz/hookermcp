@@ -1,4 +1,4 @@
-"""Thread-safe connection & ping health tracker across all FolderPass MCP ingresses."""
+"""Thread-safe connection & ping health tracker across all HookerMCP ingresses."""
 
 from __future__ import annotations
 

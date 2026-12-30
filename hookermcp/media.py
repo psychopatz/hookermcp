@@ -1,4 +1,4 @@
-"""Zero-Python-dependency multimodal media reader for FolderPass MCP.
+"""Zero-Python-dependency multimodal media reader for HookerMCP.
 
 Reads local images, PDFs, videos, and audio files inside sandboxed workspaces and
 emits standard MCP `content` blocks (`text`, `image`, `audio`) while keeping
@@ -332,7 +332,7 @@ def _transcode_image(
             "Image needs resizing or format conversion, but neither `convert` (ImageMagick) nor `ffmpeg` is installed."
         )
 
-    with tempfile.TemporaryDirectory(prefix="folderpass-media-") as tmpdir:
+    with tempfile.TemporaryDirectory(prefix="hookermcp-media-") as tmpdir:
         tmp = Path(tmpdir)
         attempts: list[tuple[str, str, int | None]] = []
         if prefer_png:
@@ -504,7 +504,7 @@ def _read_pdf(
     page_notes: list[str] = []
     total_payload = 0
 
-    with tempfile.TemporaryDirectory(prefix="folderpass-pdf-") as tmpdir:
+    with tempfile.TemporaryDirectory(prefix="hookermcp-pdf-") as tmpdir:
         tmp = Path(tmpdir)
         for pno in req_pages:
             prefix = tmp / f"page_{pno}"
@@ -637,7 +637,7 @@ def _read_video(
     frame_notes: list[str] = []
     total_payload = 0
 
-    with tempfile.TemporaryDirectory(prefix="folderpass-video-") as tmpdir:
+    with tempfile.TemporaryDirectory(prefix="hookermcp-video-") as tmpdir:
         tmp = Path(tmpdir)
         vf = f"scale='min({max_dim},iw)':'min({max_dim},ih)':force_original_aspect_ratio=decrease"
         for idx, sec in enumerate(pts):
@@ -757,7 +757,7 @@ def _read_audio(
             )
         clip_dur = float(duration_sec) if duration_sec is not None else 90.0
         clip_dur = max(1.0, min(clip_dur, 300.0))
-        with tempfile.TemporaryDirectory(prefix="folderpass-audio-") as tmpdir:
+        with tempfile.TemporaryDirectory(prefix="hookermcp-audio-") as tmpdir:
             out_mp3 = Path(tmpdir) / "clip.mp3"
             cmd = [ffmpeg, "-v", "error", "-y"]
             if start_sec > 0.0:

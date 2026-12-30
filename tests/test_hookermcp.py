@@ -1,4 +1,4 @@
-"""Unit and real-socket integration tests for FolderPass MCP."""
+"""Unit and real-socket integration tests for HookerMCP."""
 
 from __future__ import annotations
 
@@ -19,18 +19,18 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
-from folderpass.cli import main as cli_main
-from folderpass.config import ServerSettings, parse_workspaces_payload
-from folderpass.server import FolderPassContext, FolderPassHTTPServer
+from hookermcp.cli import main as cli_main
+from hookermcp.config import ServerSettings, parse_workspaces_payload
+from hookermcp.server import HookerContext, HookerHTTPServer
 
 
-def _pkce_pair(seed: str = "folderpass-pkce-verifier-0123456789abcdefghijklmnopqrstuvwxyz") -> tuple[str, str]:
+def _pkce_pair(seed: str = "hookermcp-pkce-verifier-0123456789abcdefghijklmnopqrstuvwxyz") -> tuple[str, str]:
     digest = hashlib.sha256(seed.encode("ascii")).digest()
     challenge = base64.urlsafe_b64encode(digest).rstrip(b"=").decode("ascii")
     return seed, challenge
 
 
-class FolderPassServerTestBase(unittest.TestCase):
+class HookerServerTestBase(unittest.TestCase):
     def setUp(self) -> None:
         self._tmp = tempfile.TemporaryDirectory()
         self.base_dir = Path(self._tmp.name)
@@ -42,7 +42,7 @@ class FolderPassServerTestBase(unittest.TestCase):
         self.ro_dir.mkdir()
         self.outside_dir.mkdir()
 
-        (self.rw_dir / "readme.md").write_text("Hello FolderPass\nLine 2\n", encoding="utf-8")
+        (self.rw_dir / "readme.md").write_text("Hello HookerMCP\nLine 2\n", encoding="utf-8")
         (self.ro_dir / "app.py").write_text("print('immutable')\n", encoding="utf-8")
         (self.rw_dir / ".env").write_text("TOP_SECRET=never-expose\n", encoding="utf-8")
         (self.outside_dir / "host_secret.txt").write_text("OUTSIDE_HOST\n", encoding="utf-8")
@@ -66,7 +66,7 @@ class FolderPassServerTestBase(unittest.TestCase):
             self.server.server_close()
         self._tmp.cleanup()
 
-    def _start_server(self, *, pin: str, allow_unsafe: bool) -> FolderPassHTTPServer:
+    def _start_server(self, *, pin: str, allow_unsafe: bool) -> HookerHTTPServer:
         settings = ServerSettings(
             config_path=self.cfg_file,
             host="127.0.0.1",
@@ -79,13 +79,13 @@ class FolderPassServerTestBase(unittest.TestCase):
             ephemeral_tokens=False,
             show_paths_on_auth=False,
         )
-        ctx = FolderPassContext(settings)
-        srv = FolderPassHTTPServer(("127.0.0.1", 0), ctx)
+        ctx = HookerContext(settings)
+        srv = HookerHTTPServer(("127.0.0.1", 0), ctx)
         thread = threading.Thread(target=srv.serve_forever, daemon=True)
         thread.start()
         return srv
 
-    def _addr(self, srv: FolderPassHTTPServer | None = None) -> tuple[str, int]:
+    def _addr(self, srv: HookerHTTPServer | None = None) -> tuple[str, int]:
         s = srv or self.server
         return s.server_address[0], int(s.server_address[1])
 
@@ -96,7 +96,7 @@ class FolderPassServerTestBase(unittest.TestCase):
         *,
         body: bytes | str | None = None,
         headers: dict[str, str] | None = None,
-        srv: FolderPassHTTPServer | None = None,
+        srv: HookerHTTPServer | None = None,
     ) -> tuple[int, dict[str, str], bytes]:
         host, port = self._addr(srv)
         conn = http.client.HTTPConnection(host, port, timeout=5)
@@ -110,7 +110,7 @@ class FolderPassServerTestBase(unittest.TestCase):
         finally:
             conn.close()
 
-    def _obtain_oauth_tokens(self, srv: FolderPassHTTPServer | None = None) -> dict[str, str]:
+    def _obtain_oauth_tokens(self, srv: HookerHTTPServer | None = None) -> dict[str, str]:
         # 1) Dynamic client registration
         st, _h, raw = self._request(
             "POST",
@@ -181,7 +181,7 @@ class FolderPassServerTestBase(unittest.TestCase):
         self.assertEqual(hdrs.get("cache-control"), "no-store")
         return json.loads(raw)
 
-    def _mcp_call(self, token: str, payload: dict, *, srv: FolderPassHTTPServer | None = None) -> tuple[int, dict]:
+    def _mcp_call(self, token: str, payload: dict, *, srv: HookerHTTPServer | None = None) -> tuple[int, dict]:
         st, _h, raw = self._request(
             "POST",
             "/mcp",
@@ -192,7 +192,7 @@ class FolderPassServerTestBase(unittest.TestCase):
         return st, (json.loads(raw) if raw else {})
 
 
-class FolderPassTests(FolderPassServerTestBase):
+class HookerTests(HookerServerTestBase):
     def test_oauth_discovery_and_full_pkce_flow_plus_lockout_and_xss_guard(self) -> None:
         # Unauthenticated HEAD /mcp returns 401 with WWW-Authenticate
         st, hdrs, _ = self._request("HEAD", "/mcp")
@@ -321,7 +321,7 @@ class FolderPassTests(FolderPassServerTestBase):
         self.assertIn("200 OK", head)
         parsed = json.loads(body)
         self.assertEqual(parsed["id"], 0)
-        self.assertEqual(parsed["result"]["serverInfo"]["name"], "folderpass-mcp")
+        self.assertEqual(parsed["result"]["serverInfo"]["name"], "hookermcp")
 
         # Refresh token grant produces a fresh working access token
         from urllib.parse import urlencode
@@ -483,7 +483,7 @@ class FolderPassTests(FolderPassServerTestBase):
                     "arguments": {
                         "workspace": "notes",
                         "path": "readme.md",
-                        "old_text": "Hello FolderPass",
+                        "old_text": "Hello HookerMCP",
                         "new_text": "Modified by AI",
                     },
                 },
@@ -516,7 +516,7 @@ class FolderPassTests(FolderPassServerTestBase):
         # Undo next latest -> restores original readme.md
         rc = cli_main(["undo", "--latest", "--config", str(self.cfg_file), "--state-dir", str(self.state_dir)])
         self.assertEqual(rc, 0)
-        self.assertIn("Hello FolderPass", (self.rw_dir / "readme.md").read_text(encoding="utf-8"))
+        self.assertIn("Hello HookerMCP", (self.rw_dir / "readme.md").read_text(encoding="utf-8"))
 
     def test_safe_by_default_and_ssrf_guard(self) -> None:
         token = self._obtain_oauth_tokens()["access_token"]
@@ -711,6 +711,60 @@ class FolderPassTests(FolderPassServerTestBase):
         self.assertIn("[REDACTED:SECRET_KV]", red_text)
         self.assertIn("[REDACTED:JWT]", red_text)
         self.assertNotIn("z9y8x7w6v5u4t3s2r1q0p9", red_text)
+
+    def test_brand_favicon_and_legacy_state_oauth_migration(self) -> None:
+        from hookermcp.config import migrate_legacy_state_dir
+        from hookermcp.oauth import OAuthStore
+
+        # /favicon.svg serves our custom Lips+Plug SVG icon and /authorize embeds it
+        st, hdrs, raw = self._request("GET", "/favicon.svg")
+        self.assertEqual(st, 200)
+        self.assertIn("image/svg+xml", hdrs.get("content-type", ""))
+        self.assertIn(b"<svg", raw)
+
+        st, _h, auth_html = self._request("GET", "/authorize?client_id=hk_test&redirect_uri=https://gemini.google.com/cb")
+        self.assertEqual(st, 200)
+        self.assertIn(b"Authorize HookerMCP", auth_html)
+        self.assertIn(b"/favicon.svg", auth_html)
+
+        # Non-destructive legacy state migration preserves settings, tokens, audit, and snapshots
+        legacy_dir = self.base_dir / "legacy_folderpass"
+        target_dir = self.base_dir / "new_hookermcp"
+        (legacy_dir / "snapshots").mkdir(parents=True)
+        (legacy_dir / "settings.json").write_text('{"settings": {"pin": "LegacyPin9999"}}\n', encoding="utf-8")
+        (legacy_dir / "audit.jsonl").write_text('{"event": "ok"}\n', encoding="utf-8")
+        (legacy_dir / "snapshots" / "s1.json").write_text('{"id": "s1"}\n', encoding="utf-8")
+
+        legacy_hash = hashlib.sha256(b"folderpass-pin-v1:LegacyPin9999").hexdigest()
+        (legacy_dir / "tokens.json").write_text(
+            json.dumps(
+                {
+                    "pin_hash": legacy_hash,
+                    "clients": {"fp_legacy": {"client_id": "fp_legacy"}},
+                    "access_tokens": {
+                        "tok_survives": {"client_id": "fp_legacy", "scope": "mcp:tools", "expires_at": 9999999999.0}
+                    },
+                    "refresh_tokens": {},
+                    "saved_local_tokens": {},
+                }
+            ),
+            encoding="utf-8",
+        )
+
+        self.assertTrue(migrate_legacy_state_dir(target_dir, legacy_dir))
+        self.assertTrue((target_dir / "settings.json").is_file())
+        self.assertTrue((target_dir / "snapshots" / "s1.json").is_file())
+        # Second call is a no-op once target already has state
+        self.assertFalse(migrate_legacy_state_dir(target_dir, legacy_dir))
+
+        # OAuthStore seamlessly loads legacy pin_hash tokens and upgrades hash on disk
+        store = OAuthStore(pin="LegacyPin9999", state_dir=target_dir)
+        self.assertTrue(store.is_valid_bearer("Bearer tok_survives"))
+        upgraded = json.loads((target_dir / "tokens.json").read_text(encoding="utf-8"))
+        self.assertEqual(
+            upgraded["pin_hash"],
+            hashlib.sha256(b"hookermcp-pin-v1:LegacyPin9999").hexdigest(),
+        )
 
 
 if __name__ == "__main__":

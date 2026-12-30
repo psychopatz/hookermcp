@@ -1,4 +1,4 @@
-"""Tests for FolderPass universal dynamic exposure pipeline (Cloudflare + Local), security guards, and TUI controls."""
+"""Tests for HookerMCP universal dynamic exposure pipeline (Cloudflare + Local), security guards, and TUI controls."""
 
 from __future__ import annotations
 
@@ -15,8 +15,8 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
-from folderpass.config import ServerSettings
-from folderpass.exposure import (
+from hookermcp.config import ServerSettings
+from hookermcp.exposure import (
     NGROK_STATIC_DOMAIN_GUIDE_URL,
     CloudflareQuickTunnelProvider,
     ExposureManager,
@@ -27,14 +27,14 @@ from folderpass.exposure import (
     get_exposure_provider,
     list_exposure_providers,
 )
-from folderpass.oauth import OAuthStore, normalize_host
-from folderpass.server import (
-    FolderPassContext,
-    FolderPassHTTPServer,
+from hookermcp.oauth import OAuthStore, normalize_host
+from hookermcp.server import (
+    HookerContext,
+    HookerHTTPServer,
     _redact_log_path,
     parse_local_mcp_path,
 )
-from folderpass.tui import FolderPassTUI, TuiEvent, _strip_ansi
+from hookermcp.tui import HookerTUI, TuiEvent, _strip_ansi
 
 
 class _FakeCloudflareProvider(TunnelProvider):
@@ -360,12 +360,12 @@ class MultiIngressExposureServerTests(unittest.TestCase):
             redact_secrets=True,
             enable_snapshots=True,
         )
-        self.ctx = FolderPassContext(settings)
+        self.ctx = HookerContext(settings)
         self.fake_cf = _FakeCloudflareProvider()
-        self.server = FolderPassHTTPServer(("127.0.0.1", 0), self.ctx)
+        self.server = HookerHTTPServer(("127.0.0.1", 0), self.ctx)
         actual_port = int(self.server.server_address[1])
         self.lan_ip = None
-        from folderpass.exposure import detect_lan_ipv4
+        from hookermcp.exposure import detect_lan_ipv4
         self.lan_ip = detect_lan_ipv4()
         self.fake_ng = _FakeNgrokProvider()
         self.ctx.exposure = ExposureManager(
@@ -703,7 +703,7 @@ class TuiExposureInteractionTests(unittest.TestCase):
             lan_listener_factory=lambda _ip, _port: (lambda: None, lambda: True),
             lan_ip_detector=lambda: "192.168.50.10",
         )
-        self.tui = FolderPassTUI(
+        self.tui = HookerTUI(
             public_url="",
             pin_hint="TuiPin1234567890",
             workspaces=["home", "folderpass"],
@@ -816,7 +816,7 @@ class TuiExposureInteractionTests(unittest.TestCase):
         self.assertIn(2, self.tui._row_hitmap)
         self.assertIs(self.tui._row_hitmap[2][0], ev)
 
-        # Click FolderPass on Row 1 to overlay the banner over logs -> all 3 URLs & icon controls appear
+        # Click HookerMCP on Row 1 to overlay the banner over logs -> all 3 URLs & icon controls appear
         brand_hit = next(h for h in self.tui._action_hitmap if h[0] == 1 and h[1] == 1 and h[3] == "toggle_banner")
         self.tui._handle_click(0, brand_hit[1], brand_hit[0], is_press=True)
         self.assertTrue(self.tui._showing_banner())
@@ -875,7 +875,7 @@ class TuiExposureInteractionTests(unittest.TestCase):
 
 class NgrokAutostartRecoveryTests(unittest.TestCase):
     def test_extract_ngrok_url_arg_and_error_formatting(self) -> None:
-        from folderpass.exposure import _extract_ngrok_url_arg, _format_ngrok_error
+        from hookermcp.exposure import _extract_ngrok_url_arg, _format_ngrok_error
 
         self.assertEqual(
             _extract_ngrok_url_arg(["http", "--url=Demo.Ngrok-Free.Dev", "8787"]),
@@ -916,7 +916,7 @@ class NgrokAutostartRecoveryTests(unittest.TestCase):
 
         with (
             mock.patch.object(prov, "_find_binary", return_value="/usr/local/bin/ngrok"),
-            mock.patch("folderpass.exposure._reclaim_stale_ngrok", side_effect=_fake_reclaim),
+            mock.patch("hookermcp.exposure._reclaim_stale_ngrok", side_effect=_fake_reclaim),
             mock.patch.object(
                 prov,
                 "_wait_for_ngrok",
@@ -934,7 +934,7 @@ class NgrokAutostartRecoveryTests(unittest.TestCase):
             self.assertEqual(reclaim_calls[0], "retry-demo.ngrok-free.dev")
 
     def test_mcp_bridge_server_statuses_is_non_blocking(self) -> None:
-        from folderpass.mcp_bridge import McpBridge, McpServerSpec
+        from hookermcp.mcp_bridge import McpBridge, McpServerSpec
 
         bridge = McpBridge([McpServerSpec(name="nonexistent-mcp", command="/does/not/exist")])
         statuses = bridge.server_statuses()

@@ -1,4 +1,4 @@
-"""Configuration loading, workspace specs, and safe defaults for FolderPass MCP."""
+"""Configuration loading, workspace specs, and safe defaults for HookerMCP."""
 
 from __future__ import annotations
 
@@ -6,6 +6,7 @@ import json
 import os
 import re
 import secrets
+import shutil
 import threading
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -64,7 +65,7 @@ class WorkspaceSpec:
 
 @dataclass
 class ServerSettings:
-    """Runtime settings for the FolderPass HTTP + MCP server."""
+    """Runtime settings for the HookerMCP HTTP + MCP server."""
 
     config_path: Path | None = None
     cli_workspaces: dict[str, WorkspaceSpec] = field(default_factory=dict)
@@ -73,7 +74,7 @@ class ServerSettings:
     pin: str = ""
     public_url: str = ""
     ngrok_domain: str = ""
-    state_dir: Path = field(default_factory=lambda: Path.home() / ".local" / "state" / "folderpass")
+    state_dir: Path = field(default_factory=lambda: Path.home() / ".local" / "state" / "hookermcp")
     allow_unsafe: bool = False
     allow_sudo: bool = False
     sudo_approval_timeout: int = 60
@@ -147,6 +148,8 @@ def resolve_pin(cli_pin: str | None = None, *, saved_pin: str | None = None) -> 
     """Resolve PIN from CLI flag, environment, or saved settings, else generate a 16-char random PIN."""
     for candidate in (
         cli_pin,
+        os.environ.get("HOOKER_PIN"),
+        os.environ.get("HOOKERMCP_PIN"),
         os.environ.get("FOLDERPASS_PIN"),
         os.environ.get("MCP_PIN"),
         saved_pin,
@@ -160,6 +163,8 @@ def resolve_public_url(cli_url: str | None = None, *, saved_url: str | None = No
     """Resolve optional public base URL from CLI flag, environment, or saved settings."""
     for candidate in (
         cli_url,
+        os.environ.get("HOOKER_PUBLIC_URL"),
+        os.environ.get("HOOKERMCP_PUBLIC_URL"),
         os.environ.get("FOLDERPASS_PUBLIC_URL"),
         os.environ.get("MCP_PUBLIC_URL"),
         saved_url,
@@ -173,6 +178,8 @@ def resolve_ngrok_domain(cli_domain: str | None = None, *, saved_domain: str | N
     """Resolve optional static ngrok domain from CLI flag, environment, or saved settings."""
     for candidate in (
         cli_domain,
+        os.environ.get("HOOKER_NGROK_DOMAIN"),
+        os.environ.get("HOOKERMCP_NGROK_DOMAIN"),
         os.environ.get("FOLDERPASS_NGROK_DOMAIN"),
         os.environ.get("NGROK_DOMAIN"),
         saved_domain,
@@ -185,14 +192,57 @@ def resolve_ngrok_domain(cli_domain: str | None = None, *, saved_domain: str | N
     return ""
 
 
+def migrate_legacy_state_dir(target_dir: Path, legacy_dir: Path) -> bool:
+    """Non-destructively migrate legacy FolderPass state files into the HookerMCP state dir on first boot."""
+    if not legacy_dir.is_dir():
+        return False
+    # Skip if target already holds settings or tokens (migration already happened).
+    if (target_dir / "settings.json").is_file() or (target_dir / "tokens.json").is_file():
+        return False
+
+    migrated = False
+    target_dir.mkdir(parents=True, exist_ok=True)
+    try:
+        os.chmod(target_dir, 0o700)
+    except OSError:
+        pass
+
+    for fname in ("settings.json", "tokens.json", "audit.jsonl"):
+        src = legacy_dir / fname
+        dst = target_dir / fname
+        if src.is_file() and not dst.exists():
+            try:
+                shutil.copy2(src, dst)
+                os.chmod(dst, 0o600)
+                migrated = True
+            except OSError:
+                pass
+
+    src_snaps = legacy_dir / "snapshots"
+    dst_snaps = target_dir / "snapshots"
+    if src_snaps.is_dir() and not dst_snaps.exists():
+        try:
+            shutil.copytree(src_snaps, dst_snaps)
+            os.chmod(dst_snaps, 0o700)
+            migrated = True
+        except OSError:
+            pass
+
+    return migrated
+
+
 def resolve_state_dir(cli_state_dir: str | Path | None = None) -> Path:
     """Resolve persistent local state directory (outside workspace mounts)."""
     if cli_state_dir:
         return Path(cli_state_dir).expanduser().resolve()
-    env_dir = os.environ.get("FOLDERPASS_STATE_DIR", "").strip()
-    if env_dir:
-        return Path(env_dir).expanduser().resolve()
-    return (Path.home() / ".local" / "state" / "folderpass").resolve()
+    for env_key in ("HOOKER_STATE_DIR", "HOOKERMCP_STATE_DIR", "FOLDERPASS_STATE_DIR"):
+        env_dir = os.environ.get(env_key, "").strip()
+        if env_dir:
+            return Path(env_dir).expanduser().resolve()
+    target = (Path.home() / ".local" / "state" / "hookermcp").resolve()
+    legacy = (Path.home() / ".local" / "state" / "folderpass").resolve()
+    migrate_legacy_state_dir(target, legacy)
+    return target
 
 
 def parse_workspace_flag(raw: str) -> WorkspaceSpec:
@@ -336,7 +386,7 @@ class WorkspaceConfigLoader:
 
 @dataclass(frozen=True)
 class SettingSpec:
-    """Metadata and validation bounds for one editable FolderPass setting."""
+    """Metadata and validation bounds for one editable HookerMCP setting."""
 
     key: str
     label: str
@@ -384,7 +434,7 @@ EDITABLE_SETTINGS: tuple[SettingSpec, ...] = (
         group="security",
         value_type="bool",
         default=True,
-        description="Capture automatic pre-edit file backups for `folderpass undo`",
+        description="Capture automatic pre-edit file backups for `hooker undo`",
         aliases=("snapshots", "enable-snapshots"),
     ),
     SettingSpec(
@@ -549,7 +599,7 @@ def _parse_bool_value(raw: Any, *, key: str) -> bool:
 
 
 def parse_setting_value(raw_key: str, raw_value: Any) -> tuple[str, Any]:
-    """Validate and normalize `(key, value)` for any editable FolderPass setting."""
+    """Validate and normalize `(key, value)` for any editable HookerMCP setting."""
     key = normalize_setting_key(raw_key)
     spec = SETTINGS_BY_KEY[key]
 

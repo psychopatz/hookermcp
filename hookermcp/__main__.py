@@ -1,4 +1,4 @@
-"""Module entry point for `python -m folderpass`."""
+"""Module entry point for `python -m hookermcp`."""
 
 from __future__ import annotations
 

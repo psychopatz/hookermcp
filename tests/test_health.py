@@ -14,10 +14,10 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
-from folderpass.config import ServerSettings
-from folderpass.health import IngressHealthTracker, classify_ingress, format_age
-from folderpass.server import FolderPassContext, FolderPassHTTPServer
-from folderpass.tui import FolderPassTUI, TuiEvent, _strip_ansi
+from hookermcp.config import ServerSettings
+from hookermcp.health import IngressHealthTracker, classify_ingress, format_age
+from hookermcp.server import HookerContext, HookerHTTPServer
+from hookermcp.tui import HookerTUI, TuiEvent, _strip_ansi
 
 
 class HealthPrimitivesTests(unittest.TestCase):
@@ -108,9 +108,9 @@ class CleanFeedAndFooterIntegrationTests(unittest.TestCase):
             redact_secrets=True,
             enable_snapshots=True,
         )
-        self.ctx = FolderPassContext(settings)
+        self.ctx = HookerContext(settings)
         self.copied: list[str] = []
-        self.tui = FolderPassTUI(
+        self.tui = HookerTUI(
             public_url=settings.public_url,
             pin_hint=settings.pin,
             workspaces=["proj"],
@@ -122,7 +122,7 @@ class CleanFeedAndFooterIntegrationTests(unittest.TestCase):
             health_tracker=self.ctx.health,
         )
         self.ctx.console.attach_tui(self.tui)
-        self.server = FolderPassHTTPServer(("127.0.0.1", 0), self.ctx)
+        self.server = HookerHTTPServer(("127.0.0.1", 0), self.ctx)
         self._thread = threading.Thread(target=self.server.serve_forever, daemon=True)
         self._thread.start()
 
@@ -186,7 +186,7 @@ class CleanFeedAndFooterIntegrationTests(unittest.TestCase):
 
         # Footer shows live Local health dot + age while banner stays clean!
         frame_banner = _strip_ansi(self.tui._render_frame(110, 24))
-        self.assertIn("F O L D E R P A S S", frame_banner)
+        self.assertIn("H O O K E R   M C P", frame_banner)
         self.assertIn("Local", frame_banner)
         self.assertIn("(0)", frame_banner)
         self.assertNotIn("OPTIONS /local", frame_banner)

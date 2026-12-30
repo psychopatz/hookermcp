@@ -16,18 +16,18 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
-from folderpass.audit import AuditLogger
-from folderpass.config import WorkspaceConfigLoader, WorkspaceSpec
-from folderpass.media import (
+from hookermcp.audit import AuditLogger
+from hookermcp.config import WorkspaceConfigLoader, WorkspaceSpec
+from hookermcp.media import (
     MediaError,
     _parse_page_spec,
     _parse_timestamp_sec,
     _probe_image_dimensions_native,
     read_media_file,
 )
-from folderpass.redactor import SecretRedactor
-from folderpass.snapshots import SnapshotStore
-from folderpass.tools import ToolRegistry
+from hookermcp.redactor import SecretRedactor
+from hookermcp.snapshots import SnapshotStore
+from hookermcp.tools import ToolRegistry
 
 
 def _make_png(width: int, height: int, rgb: tuple[int, int, int] = (40, 120, 220)) -> bytes:

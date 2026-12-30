@@ -12,8 +12,8 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
-from folderpass.audit import AuditLogger
-from folderpass.batch import (
+from hookermcp.audit import AuditLogger
+from hookermcp.batch import (
     MAX_BATCH_MUTATING_PAYLOAD_CHARS,
     WARN_BATCH_MUTATING_PAYLOAD_CHARS,
     DriftGuard,
@@ -22,12 +22,12 @@ from folderpass.batch import (
     classify_batch,
     truncate_line_aligned,
 )
-from folderpass.config import WorkspaceConfigLoader, WorkspaceSpec
-from folderpass.console import TerminalActivityLogger, _parse_batch_manifest
-from folderpass.redactor import SecretRedactor
-from folderpass.snapshots import SnapshotStore
-from folderpass.tools import ToolRegistry
-from folderpass.tui import FolderPassTUI
+from hookermcp.config import WorkspaceConfigLoader, WorkspaceSpec
+from hookermcp.console import TerminalActivityLogger, _parse_batch_manifest
+from hookermcp.redactor import SecretRedactor
+from hookermcp.snapshots import SnapshotStore
+from hookermcp.tools import ToolRegistry
+from hookermcp.tui import HookerTUI
 
 
 class FakeClock:
@@ -240,8 +240,8 @@ class BatchToolIntegrationTests(unittest.TestCase):
         self.assertEqual(exec_child.tag.strip(), "Exec")
         self.assertTrue(any("batch-nested-ok" in ln for ln in exec_child.body_lines))
 
-        # Verify FolderPassTUI builds clickable rows for parent & nested children
-        tui = FolderPassTUI(public_url="http://127.0.0.1:8787", pin_hint="PIN", workspaces=["rw"])
+        # Verify HookerTUI builds clickable rows for parent & nested children
+        tui = HookerTUI(public_url="http://127.0.0.1:8787", pin_hint="PIN", workspaces=["rw"])
         tui.push_event(tui_ev)
 
         # Collapsed parent: 1 row
@@ -415,9 +415,9 @@ class BatchToolIntegrationTests(unittest.TestCase):
         t1, _ = self.reg.execute("read_file", {"workspace": "rw", "path": "a.txt"})
         t2, _ = self.reg.execute("read_file", {"workspace": "rw", "path": "b.txt"})
         t3, _ = self.reg.execute("read_file", {"workspace": "rw", "path": "a.txt"})
-        self.assertNotIn("[FolderPass hint:", t1)
-        self.assertNotIn("[FolderPass hint:", t2)
-        self.assertIn("[FolderPass hint:", t3)
+        self.assertNotIn("[HookerMCP hint:", t1)
+        self.assertNotIn("[HookerMCP hint:", t2)
+        self.assertIn("[HookerMCP hint:", t3)
         self.assertIn("batch_ops", t3)
 
     def test_drift_guard_skips_write_file_and_large_replace_payloads(self) -> None:
@@ -428,7 +428,7 @@ class BatchToolIntegrationTests(unittest.TestCase):
                 {"workspace": "rw", "path": f"doc_{i}.md", "content": "x" * 3_000},
             )
             self.assertFalse(err)
-            self.assertNotIn("[FolderPass hint:", txt)
+            self.assertNotIn("[HookerMCP hint:", txt)
 
         # 3 sequential large replace_in_file calls (>2 KB payload) must also stay hint-free
         (self.rw_dir / "big_edit.txt").write_text("START\n" + ("a" * 2_500) + "\nEND\n", encoding="utf-8")
@@ -444,7 +444,7 @@ class BatchToolIntegrationTests(unittest.TestCase):
                 },
             )
             self.assertFalse(err)
-            self.assertNotIn("[FolderPass hint:", txt)
+            self.assertNotIn("[HookerMCP hint:", txt)
 
     def test_preflight_validates_op_args_and_mutating_payload_before_op_1_runs(self) -> None:
         # 1) Malformed op #2 (replace_in_file passed 'content' instead of old_text/new_text)
@@ -478,7 +478,7 @@ class BatchToolIntegrationTests(unittest.TestCase):
             },
         )
         self.assertFalse(err_warn)
-        self.assertIn("[FolderPass note: large mutating batch", text_warn)
+        self.assertIn("[HookerMCP note: large mutating batch", text_warn)
         self.assertIn("standalone", text_warn)
         self.assertTrue((self.rw_dir / "large_ok_dir" / "f1.md").exists())
         self.assertTrue((self.rw_dir / "large_ok_dir" / "f2.md").exists())

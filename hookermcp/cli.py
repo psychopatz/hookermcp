@@ -1,4 +1,4 @@
-"""Command-line interface for FolderPass MCP (`init`, `serve`, `config`, `doctor`, `undo`, `audit`)."""
+"""Command-line interface for HookerMCP (`init`, `serve`, `config`, `doctor`, `undo`, `audit`)."""
 
 from __future__ import annotations
 
@@ -35,7 +35,7 @@ from .config import (
 )
 from .elevation import NativeElevator
 from .exposure import list_exposure_providers
-from .server import FolderPassContext, FolderPassHTTPServer, decode_chunked_stream
+from .server import HookerContext, HookerHTTPServer, decode_chunked_stream
 from .snapshots import SnapshotError, SnapshotStore
 
 
@@ -79,7 +79,7 @@ def _cmd_init(args: argparse.Namespace) -> int:
     output.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     print(f"Created {output}")
     print("Next: edit workspace paths/modes (ro or rw), then run:")
-    print(f"  folderpass serve --config {output}")
+    print(f"  hooker serve --config {output}")
     return 0
 
 
@@ -112,7 +112,12 @@ def _cmd_serve(args: argparse.Namespace) -> int:
         saved_domain=str(saved.get("ngrok_domain") or ""),
     )
 
-    env_port_raw = os.environ.get("FOLDERPASS_PORT", "").strip()
+    env_port_raw = (
+        os.environ.get("HOOKER_PORT")
+        or os.environ.get("HOOKERMCP_PORT")
+        or os.environ.get("FOLDERPASS_PORT")
+        or ""
+    ).strip()
     env_port = int(env_port_raw) if env_port_raw.isdigit() else None
     eff_port = args.port if args.port is not None else (env_port if env_port is not None else saved.get("port", DEFAULT_PORT))
 
@@ -139,12 +144,12 @@ def _cmd_serve(args: argparse.Namespace) -> int:
         trust_tools=bool(_resolve_opt(args.trust_tools, saved, "trust_tools", False)),
     )
 
-    ctx = FolderPassContext(settings, settings_store=settings_store)
+    ctx = HookerContext(settings, settings_store=settings_store)
     workspaces, _ = ctx.config_loader.load()
     if not workspaces:
-        raise ConfigError("No workspaces configured. Run 'folderpass init' or pass --config / --workspace.")
+        raise ConfigError("No workspaces configured. Run 'hooker init' or pass --config / --workspace.")
 
-    server = FolderPassHTTPServer((settings.host, settings.port), ctx)
+    server = HookerHTTPServer((settings.host, settings.port), ctx)
     listen_base = f"http://{settings.host}:{settings.port}"
     ext_base = public_url or ""
     raw_expose = (getattr(args, "expose", None) or "").strip()
@@ -158,14 +163,14 @@ def _cmd_serve(args: argparse.Namespace) -> int:
 
     if bool(args.tui) and sys.stdout.isatty() and sys.stdin.isatty():
         import threading
-        from .tui import FolderPassTUI
+        from .tui import HookerTUI
 
         def _undo_latest() -> str:
             ws_map, _ = ctx.config_loader.load()
             res = ctx.snapshots.undo(ws_map, snapshot_id=None)
             return f"Undid {res['action']} -> {res['workspace']}:{res['rel_path']}"
 
-        tui = FolderPassTUI(
+        tui = HookerTUI(
             public_url=ext_base,
             pin_hint=pin if generated_pin else pin,
             workspaces=sorted(workspaces),
@@ -198,7 +203,7 @@ def _cmd_serve(args: argparse.Namespace) -> int:
                 except (OSError, ValueError):
                     pass
 
-        srv_thread = threading.Thread(target=server.serve_forever, name="folderpass-http", daemon=True)
+        srv_thread = threading.Thread(target=server.serve_forever, name="hookermcp-http", daemon=True)
         srv_thread.start()
         ctx.exposure.start_autorun(extra_providers=expose_providers, wait=False)
         try:
@@ -232,7 +237,12 @@ def _cmd_serve(args: argparse.Namespace) -> int:
         print(f"Auth PIN (once) : {pin}", flush=True)
     elif args.pin:
         print("Auth PIN        : [provided via --pin]", flush=True)
-    elif os.environ.get("FOLDERPASS_PIN") or os.environ.get("MCP_PIN"):
+    elif (
+        os.environ.get("HOOKER_PIN")
+        or os.environ.get("HOOKERMCP_PIN")
+        or os.environ.get("FOLDERPASS_PIN")
+        or os.environ.get("MCP_PIN")
+    ):
         print("Auth PIN        : [provided via environment]", flush=True)
     else:
         print(f"Auth PIN        : [loaded from {state_dir / 'settings.json'}]", flush=True)
@@ -264,7 +274,7 @@ def _cmd_serve(args: argparse.Namespace) -> int:
         if now_m < last_sigint_at[0]:
             raise KeyboardInterrupt()
         last_sigint_at[0] = now_m + 3.0
-        print("\n⚠ Press Ctrl+C again within 3s to stop FolderPass MCP server.", flush=True)
+        print("\n⚠ Press Ctrl+C again within 3s to stop HookerMCP server.", flush=True)
 
     for sig_name in ("SIGTERM", "SIGHUP"):
         sig = getattr(signal, sig_name, None)
@@ -282,7 +292,7 @@ def _cmd_serve(args: argparse.Namespace) -> int:
     try:
         server.serve_forever()
     except KeyboardInterrupt:
-        print("\nShutting down FolderPass MCP server.", flush=True)
+        print("\nShutting down HookerMCP server.", flush=True)
     finally:
         for sig, prev in prev_handlers_headless.items():
             try:
@@ -374,7 +384,7 @@ def _cmd_doctor(args: argparse.Namespace) -> int:
                     print(f"       - {alias} [{spec.mode}] -> {spec.path} (MISSING)")
                     all_ok = False
         else:
-            print("[WARN] No workspaces configured yet (run 'folderpass init' or pass --config)")
+            print("[WARN] No workspaces configured yet (run 'hooker init' or pass --config)")
     except ConfigError as exc:
         print(f"[FAIL] Config error: {exc}")
         all_ok = False
@@ -582,8 +592,8 @@ def _cmd_config(args: argparse.Namespace) -> int:
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
-        prog="folderpass",
-        description="Zero-dependency local MCP bridge for Gemini, Claude & ChatGPT Web",
+        prog="hooker",
+        description="HookerMCP — Zero-dependency unified local workspace & stdio MCP hub for Web AI",
     )
     parser.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -599,8 +609,8 @@ def build_parser() -> argparse.ArgumentParser:
     p_serve.add_argument("--workspace", "-w", action="append", help="Mount alias=/path[:ro|rw] (repeatable)")
     p_serve.add_argument("--host", default=None, help=f"Bind address (default: saved setting or {DEFAULT_HOST})")
     p_serve.add_argument("--port", type=int, default=None, help=f"Listen port (default: saved setting or {DEFAULT_PORT})")
-    p_serve.add_argument("--pin", default=None, help="Override auth PIN (or set FOLDERPASS_PIN / MCP_PIN / saved settings.json)")
-    p_serve.add_argument("--public-url", default=None, help="External public HTTPS origin (or FOLDERPASS_PUBLIC_URL)")
+    p_serve.add_argument("--pin", default=None, help="Override auth PIN (or set HOOKER_PIN / MCP_PIN / saved settings.json)")
+    p_serve.add_argument("--public-url", default=None, help="External public HTTPS origin (or HOOKER_PUBLIC_URL)")
     p_serve.add_argument(
         "--ngrok-domain",
         default=None,
@@ -655,7 +665,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_serve.add_argument("--no-show-paths-on-auth", dest="show_paths_on_auth", action="store_false", help="Hide absolute host paths on /authorize page")
     p_serve.set_defaults(func=_cmd_serve)
 
-    p_cfg = sub.add_parser("config", help="View or edit persistent FolderPass settings (PIN, ngrok domain, mode, sudo, etc.)")
+    p_cfg = sub.add_parser("config", help="View or edit persistent HookerMCP settings (PIN, ngrok domain, mode, sudo, etc.)")
     p_cfg.add_argument("--state-dir", default=None, help="State directory holding settings.json")
     p_cfg.add_argument("--show-secrets", action="store_true", help="Print Auth PIN in plaintext instead of masking")
     p_cfg.add_argument("--json", dest="as_json", action="store_true", help="Output effective config as JSON (for `config show`)")

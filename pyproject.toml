@@ -3,13 +3,14 @@ requires = ["setuptools>=61.0"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "folderpass-mcp"
-version = "0.1.0"
-description = "Zero-dependency Python MCP server to safely connect Gemini, Claude & ChatGPT Web to local folders."
+name = "hookermcp"
+version = "0.2.0"
+description = "Zero-dependency Python MCP hub to hook local folders, shells, and stdio MCP servers into Gemini, Claude & ChatGPT Web."
 readme = "README.md"
 license = { text = "MIT" }
 requires-python = ">=3.9"
 authors = [
+  { name = "psychopatz" },
   { name = "bwdeng1" },
 ]
 keywords = ["mcp", "model-context-protocol", "gemini", "claude", "chatgpt", "oauth2", "filesystem", "tailscale"]
@@ -29,7 +30,7 @@ classifiers = [
 dependencies = []
 
 [project.scripts]
-folderpass = "folderpass.cli:main"
+hooker = "hookermcp.cli:main"
 
 [tool.setuptools.packages.find]
-include = ["folderpass*"]
+include = ["hookermcp*"]

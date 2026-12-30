@@ -1,4 +1,4 @@
-"""Automatic pre-edit shadow snapshots and `folderpass undo` rollback support."""
+"""Automatic pre-edit shadow snapshots and `hooker undo` rollback support."""
 
 from __future__ import annotations
 

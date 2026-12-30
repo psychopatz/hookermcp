@@ -12,44 +12,49 @@ if [[ -f "$APP_DIR/.env" ]]; then
   set +a
 fi
 
-# One-time migration: if legacy .folderpass-pin exists and settings.json has no PIN yet,
+# One-time migration: if legacy .hookermcp-pin or .folderpass-pin exists and settings.json has no PIN yet,
 # migrate it into the unified settings store so existing OAuth sessions survive seamlessly.
-LEGACY_PIN_FILE="$APP_DIR/.folderpass-pin"
-if [[ -f "$LEGACY_PIN_FILE" && -z "${FOLDERPASS_PIN:-}" ]]; then
-  LEGACY_PIN="$(tr -d '\r\n' < "$LEGACY_PIN_FILE" || true)"
-  if [[ -n "$LEGACY_PIN" ]]; then
-    python3 -c '
+EFFECTIVE_PIN="${HOOKER_PIN:-${HOOKERMCP_PIN:-${FOLDERPASS_PIN:-}}}"
+for LEGACY_PIN_FILE in "$APP_DIR/.hookermcp-pin" "$APP_DIR/.folderpass-pin"; do
+  if [[ -f "$LEGACY_PIN_FILE" && -z "$EFFECTIVE_PIN" ]]; then
+    LEGACY_PIN="$(tr -d '\r\n' < "$LEGACY_PIN_FILE" || true)"
+    if [[ -n "$LEGACY_PIN" ]]; then
+      python3 -c '
 import sys
-from folderpass.config import SettingsStore, resolve_state_dir
+from hookermcp.config import SettingsStore, resolve_state_dir
 store = SettingsStore(resolve_state_dir())
 if not store.get("pin"):
     store.set("pin", sys.argv[1])
 ' "$LEGACY_PIN" 2>/dev/null || true
+      break
+    fi
   fi
-fi
+done
 
 SERVE_ARGS=(
   --config "$APP_DIR/workspaces.json"
 )
-if [[ -n "${FOLDERPASS_PORT:-}" ]]; then
-  SERVE_ARGS+=(--port "${FOLDERPASS_PORT}")
+EFFECTIVE_PORT="${HOOKER_PORT:-${HOOKERMCP_PORT:-${FOLDERPASS_PORT:-}}}"
+if [[ -n "$EFFECTIVE_PORT" ]]; then
+  SERVE_ARGS+=(--port "$EFFECTIVE_PORT")
 fi
-if [[ -n "${FOLDERPASS_PIN:-}" ]]; then
-  SERVE_ARGS+=(--pin "${FOLDERPASS_PIN}")
+if [[ -n "$EFFECTIVE_PIN" ]]; then
+  SERVE_ARGS+=(--pin "$EFFECTIVE_PIN")
 fi
 if [[ -n "${NGROK_DOMAIN:-}" ]]; then
   SERVE_ARGS+=(--ngrok-domain "${NGROK_DOMAIN}")
 fi
-if [[ -n "${FOLDERPASS_EXTRA_ARGS:-}" ]]; then
+EFFECTIVE_EXTRA_ARGS="${HOOKER_EXTRA_ARGS:-${HOOKERMCP_EXTRA_ARGS:-${FOLDERPASS_EXTRA_ARGS:-}}}"
+if [[ -n "$EFFECTIVE_EXTRA_ARGS" ]]; then
   # shellcheck disable=SC2206
-  EXTRA_ARR=(${FOLDERPASS_EXTRA_ARGS})
+  EXTRA_ARR=(${EFFECTIVE_EXTRA_ARGS})
   SERVE_ARGS+=("${EXTRA_ARR[@]}")
 fi
 
 echo "=========================================="
-echo "  FolderPass MCP — Unified LLM Hub"
-echo "  Settings: ~/.local/state/folderpass/settings.json"
-echo "            (edit live in TUI [g] or via \`folderpass config\`)"
+echo "  HookerMCP — Unified Local LLM Hub"
+echo "  Settings: ~/.local/state/hookermcp/settings.json"
+echo "            (edit live in TUI [g] or via \`hooker config\`)"
 echo "=========================================="
 echo ""
 
@@ -94,7 +99,7 @@ try:
 except OSError:
     pass
 sys.exit(child.returncode if child.returncode is not None else 0)
-' ./bin/folderpass serve "${SERVE_ARGS[@]}"
+' ./bin/hooker serve "${SERVE_ARGS[@]}"
 else
-  exec ./bin/folderpass serve "${SERVE_ARGS[@]}"
+  exec ./bin/hooker serve "${SERVE_ARGS[@]}"
 fi

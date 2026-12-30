@@ -1,4 +1,4 @@
-"""Unit tests for FolderPass TUI empty-state banner, visible URL / masked PIN click-to-copy, and Select mode."""
+"""Unit tests for HookerMCP TUI empty-state banner, visible URL / masked PIN click-to-copy, and Select mode."""
 
 from __future__ import annotations
 
@@ -10,10 +10,10 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
-from folderpass.tui import FolderPassTUI, TuiEvent, _strip_ansi, mask_pin
+from hookermcp.tui import HookerTUI, TuiEvent, _strip_ansi, mask_pin
 
 
-class FolderPassTuiLayoutTests(unittest.TestCase):
+class HookerTuiLayoutTests(unittest.TestCase):
     def setUp(self) -> None:
         self.copied: list[str] = []
 
@@ -23,7 +23,7 @@ class FolderPassTuiLayoutTests(unittest.TestCase):
 
         self.public_url = "https://example-tunnel.ngrok-free.dev"
         self.secret_pin = "SuperSecretPin1234"
-        self.tui = FolderPassTUI(
+        self.tui = HookerTUI(
             public_url=self.public_url,
             pin_hint=self.secret_pin,
             workspaces=["home", "workshop", "pbrainz"],
@@ -47,7 +47,7 @@ class FolderPassTuiLayoutTests(unittest.TestCase):
         self.assertNotIn("Auth PIN", plain)
         self.assertNotIn("••••••••", plain)
         # Banner shows cleanly when empty, with clickable Hub in top bar and decluttered footer (no [b] Hub)
-        self.assertIn("F O L D E R P A S S", plain)
+        self.assertIn("H O O K E R   M C P", plain)
         self.assertIn("Hub", plain.splitlines()[0])
         self.assertNotIn("[b]", plain.splitlines()[-1])
         # No broken box glyphs (⧉ / ✎)
@@ -60,7 +60,7 @@ class FolderPassTuiLayoutTests(unittest.TestCase):
 
     def test_click_top_bar_url_and_keyboard_shortcuts_copy_real_values(self) -> None:
         frame = _strip_ansi(self.tui._render_frame(100, 24))
-        # Row 1 is streamlined (FolderPass brand + Hub toggle); URL lives cleanly inside the banner overlay
+        # Row 1 is streamlined (HookerMCP brand + Hub toggle); URL lives cleanly inside the banner overlay
         self.assertIn("ngrok", frame)
         self.assertNotIn("Auth PIN", frame)
 
@@ -107,13 +107,13 @@ class FolderPassTuiLayoutTests(unittest.TestCase):
         self.tui.push_event(ev)
         self.assertFalse(self.tui._showing_banner())
 
-        # Pressing 'b' or clicking FolderPass on Row 1 overlays the banner over logs; Esc/b closes it
+        # Pressing 'b' or clicking HookerMCP on Row 1 overlays the banner over logs; Esc/b closes it
         self.tui._process_input("b")
         self.assertTrue(self.tui._showing_banner())
         self.tui._process_input("\033")
         self.assertFalse(self.tui._showing_banner())
 
-        # Clicking FolderPass brand on Row 1 also toggles the banner overlay
+        # Clicking HookerMCP brand on Row 1 also toggles the banner overlay
         self.tui._render_frame(100, 24)
         brand_hit = next(h for h in self.tui._action_hitmap if h[0] == 1 and h[1] == 1 and h[3] == "toggle_banner")
         self.tui._handle_click(0, brand_hit[1], brand_hit[0], is_press=True)
@@ -137,7 +137,7 @@ class FolderPassTuiLayoutTests(unittest.TestCase):
         self.assertTrue(self.tui._showing_banner())
 
     def test_hub_aligns_right_action_buttons_and_displays_mounts_and_mcps(self) -> None:
-        from folderpass.exposure import ExposureSnapshot
+        from hookermcp.exposure import ExposureSnapshot
 
         class _StaticExposure:
             def __init__(self, items):
@@ -187,7 +187,7 @@ class FolderPassTuiLayoutTests(unittest.TestCase):
                 token="T6mCtkXu",
             ),
         ]
-        tui = FolderPassTUI(
+        tui = HookerTUI(
             public_url="",
             pin_hint=self.secret_pin,
             workspaces=[
@@ -238,7 +238,7 @@ class FolderPassTuiLayoutTests(unittest.TestCase):
         self.assertEqual(len(set(end_cols.values())), 1, f"Misaligned right-edge buttons: {end_cols}")
 
     def test_narrow_terminal_never_exceeds_width_and_large_lists_fold_to_detail_view(self) -> None:
-        from folderpass.exposure import ExposureSnapshot
+        from hookermcp.exposure import ExposureSnapshot
 
         class _StaticExposure:
             def __init__(self, items):
@@ -302,7 +302,7 @@ class FolderPassTuiLayoutTests(unittest.TestCase):
             {"name": f"mcp-server-{i:02d}", "running": (i % 2 == 0), "tool_count": i + 1}
             for i in range(40)
         ]
-        tui = FolderPassTUI(
+        tui = HookerTUI(
             public_url="",
             pin_hint=self.secret_pin,
             workspaces=many_ws,
@@ -354,7 +354,7 @@ class FolderPassTuiLayoutTests(unittest.TestCase):
         # Esc returns to Hub overview
         tui._process_input("\x1b")
         back_plain = _strip_ansi(tui._render_frame(80, 24))
-        self.assertIn("F O L D E R P A S S", back_plain)
+        self.assertIn("H O O K E R   M C P", back_plain)
 
         # Double Ctrl+C quit confirmation guard
         self.assertFalse(tui._stop.is_set())

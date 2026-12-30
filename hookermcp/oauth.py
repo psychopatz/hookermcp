@@ -81,7 +81,8 @@ class OAuthStore:
         now_fn: Any = None,
     ) -> None:
         self._pin = pin
-        self._pin_hash = hashlib.sha256(f"folderpass-pin-v1:{pin}".encode("utf-8")).hexdigest()
+        self._pin_hash = hashlib.sha256(f"hookermcp-pin-v1:{pin}".encode("utf-8")).hexdigest()
+        self._legacy_pin_hash = hashlib.sha256(f"folderpass-pin-v1:{pin}".encode("utf-8")).hexdigest()
         self._ephemeral = ephemeral or state_dir is None
         self._state_dir = state_dir
         self._tokens_path = (state_dir / "tokens.json") if state_dir is not None else None
@@ -112,7 +113,10 @@ class OAuthStore:
         if not isinstance(data, dict):
             return
         # Rotating the PIN automatically invalidates previously persisted tokens.
-        if data.get("pin_hash") != self._pin_hash:
+        # Accept legacy FolderPass PIN hashes seamlessly so active OAuth sessions survive rebrand migration.
+        stored_hash = data.get("pin_hash")
+        migrated_hash = stored_hash == self._legacy_pin_hash
+        if stored_hash not in (self._pin_hash, self._legacy_pin_hash):
             self._save_locked()
             return
 
@@ -149,6 +153,9 @@ class OAuthStore:
                 if isinstance(v, dict) and isinstance(v.get("token"), str) and str(v.get("token")).strip()
             }
 
+        if migrated_hash:
+            self._save_locked()
+
     def _save_locked(self) -> None:
         if self._ephemeral or self._tokens_path is None:
             return
@@ -183,7 +190,7 @@ class OAuthStore:
 
     def register_client(self, metadata: Mapping[str, Any]) -> dict[str, Any]:
         """RFC 7591 dynamic client registration."""
-        client_id = "fp_" + secrets.token_urlsafe(12)
+        client_id = "hk_" + secrets.token_urlsafe(12)
         auth_method = str(metadata.get("token_endpoint_auth_method") or "none").strip()
         if auth_method not in ("none", "client_secret_post", "client_secret_basic"):
             auth_method = "none"
@@ -219,12 +226,14 @@ class OAuthStore:
         cleaned = str(new_pin or "").strip()
         if len(cleaned) < 6:
             raise ValueError("PIN must be at least 6 characters")
-        new_hash = hashlib.sha256(f"folderpass-pin-v1:{cleaned}".encode("utf-8")).hexdigest()
+        new_hash = hashlib.sha256(f"hookermcp-pin-v1:{cleaned}".encode("utf-8")).hexdigest()
+        new_legacy_hash = hashlib.sha256(f"folderpass-pin-v1:{cleaned}".encode("utf-8")).hexdigest()
         with self._lock:
             if cleaned == self._pin:
                 return
             self._pin = cleaned
             self._pin_hash = new_hash
+            self._legacy_pin_hash = new_legacy_hash
             self._pin_failures = 0
             self._locked_until = 0.0
             self._auth_codes.clear()

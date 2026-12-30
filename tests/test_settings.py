@@ -1,4 +1,4 @@
-"""Tests for unified SettingsStore, live settings updates, `folderpass config` CLI, and TUI controls."""
+"""Tests for unified SettingsStore, live settings updates, `hooker config` CLI, and TUI controls."""
 
 from __future__ import annotations
 
@@ -16,17 +16,17 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
-from folderpass import cli
-from folderpass.config import ConfigError, ServerSettings, SettingsStore, parse_setting_value
-from folderpass.exposure import (
+from hookermcp import cli
+from hookermcp.config import ConfigError, ServerSettings, SettingsStore, parse_setting_value
+from hookermcp.exposure import (
     SUPERASSISTANT_SEARCH_URL,
     ExposureManager,
     ExposureSnapshot,
     TunnelHandle,
     TunnelProvider,
 )
-from folderpass.server import FolderPassContext
-from folderpass.tui import FolderPassTUI, _strip_ansi
+from hookermcp.server import HookerContext
+from hookermcp.tui import HookerTUI, _strip_ansi
 
 
 class _DummyNgrokProvider(TunnelProvider):
@@ -124,7 +124,7 @@ class SettingsStoreAndContextTests(unittest.TestCase):
                 redact_secrets=True,
                 enable_snapshots=True,
             )
-            ctx = FolderPassContext(settings)
+            ctx = HookerContext(settings)
             started_domains: list[str] = []
             ctx.exposure = ExposureManager(
                 local_url="http://127.0.0.1:8787",
@@ -319,7 +319,7 @@ class TuiSettingsAndSuperAssistantLinkTests(unittest.TestCase):
                 )
             ]
         )
-        tui_off = FolderPassTUI(
+        tui_off = HookerTUI(
             public_url="",
             pin_hint="PinTest123456789",
             workspaces=["home"],
@@ -349,7 +349,7 @@ class TuiSettingsAndSuperAssistantLinkTests(unittest.TestCase):
                 )
             ]
         )
-        tui_on = FolderPassTUI(
+        tui_on = HookerTUI(
             public_url="",
             pin_hint="PinTest123456789",
             workspaces=["home"],
@@ -369,7 +369,7 @@ class TuiSettingsAndSuperAssistantLinkTests(unittest.TestCase):
         self.assertIn("MCP SuperAssistant", tui_on._status_msg)
 
         # Fallback copies URL when browser opener fails
-        tui_fb = FolderPassTUI(
+        tui_fb = HookerTUI(
             public_url="",
             pin_hint="PinTest123456789",
             workspaces=["home"],
@@ -404,7 +404,7 @@ class TuiSettingsAndSuperAssistantLinkTests(unittest.TestCase):
         }
 
         def _update(key: str, val: object) -> dict[str, object]:
-            from folderpass.config import SETTINGS_BY_KEY
+            from hookermcp.config import SETTINGS_BY_KEY
 
             canon, parsed = parse_setting_value(key, val)
             state[canon] = parsed
@@ -418,7 +418,7 @@ class TuiSettingsAndSuperAssistantLinkTests(unittest.TestCase):
             state["pin"] = "FreshGenPin98765"
             return {"key": "pin", "value": state["pin"], "note": "OAuth sessions cleared"}
 
-        tui = FolderPassTUI(
+        tui = HookerTUI(
             public_url="",
             pin_hint="SecretPin1234567",
             workspaces=["home"],
@@ -490,8 +490,8 @@ class TuiSettingsAndSuperAssistantLinkTests(unittest.TestCase):
 
 
     def test_decluttered_header_footer_expandable_list_and_truncated_search_display(self) -> None:
-        from folderpass.console import TerminalActivityLogger
-        from folderpass.redactor import SecretRedactor
+        from hookermcp.console import TerminalActivityLogger
+        from hookermcp.redactor import SecretRedactor
 
         # 1) Top header bar omits duplicate endpoint pills; bottom footer omits [b] Hub
         class _StaticExposure:
@@ -528,7 +528,7 @@ class TuiSettingsAndSuperAssistantLinkTests(unittest.TestCase):
             def snapshot(self, prov=None):
                 return next((s for s in self.snapshots() if s.provider == prov), None)
 
-        tui = FolderPassTUI(
+        tui = HookerTUI(
             public_url="",
             pin_hint="PinTest123456789",
             workspaces=["home"],

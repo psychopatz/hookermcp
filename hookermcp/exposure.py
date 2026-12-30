@@ -1,4 +1,4 @@
-"""Universal, registry-driven exposure & autorun pipeline for FolderPass MCP.
+"""Universal, registry-driven exposure & autorun pipeline for HookerMCP.
 
 Manages all ingress providers through one unified, self-registering TunnelProvider
 registry and persistent startup autorun preferences (`<state_dir>/settings.json`):
@@ -358,7 +358,7 @@ class NgrokTunnelProvider(TunnelProvider):
             finally:
                 exited_ev.set()
 
-        reader = threading.Thread(target=_drain_output, name="folderpass-ngrok-reader", daemon=True)
+        reader = threading.Thread(target=_drain_output, name="hookermcp-ngrok-reader", daemon=True)
         reader.start()
 
         while not ready_ev.is_set():
@@ -530,7 +530,7 @@ class CloudflareQuickTunnelProvider(TunnelProvider):
             finally:
                 exited_ev.set()
 
-        reader = threading.Thread(target=_drain_output, name="folderpass-cf-reader", daemon=True)
+        reader = threading.Thread(target=_drain_output, name="hookermcp-cf-reader", daemon=True)
         reader.start()
 
         deadline = time.monotonic() + max(2.0, timeout_sec)
@@ -1026,7 +1026,7 @@ class ExposureManager:
                 worker = threading.Thread(
                     target=self._run_start,
                     args=(prov_name, prov_obj, gen, cancel_ev, auto_copy),
-                    name=f"folderpass-expose-{prov_name}-{gen}",
+                    name=f"hookermcp-expose-{prov_name}-{gen}",
                     daemon=True,
                 )
                 slot.worker = worker

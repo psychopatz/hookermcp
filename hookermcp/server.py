@@ -13,6 +13,7 @@ import sys
 import threading
 import time
 from http import HTTPStatus
+from pathlib import Path
 from typing import Any, BinaryIO, Mapping
 from urllib.parse import parse_qs, urlencode, urlparse
 
@@ -179,8 +180,8 @@ def decode_chunked_stream(stream: BinaryIO, max_bytes: int = MAX_REQUEST_BYTES) 
     return b"".join(chunks)
 
 
-class FolderPassContext:
-    """Shared runtime services for a FolderPass server instance."""
+class HookerContext:
+    """Shared runtime services for a HookerMCP server instance."""
 
     def __init__(self, settings: ServerSettings, *, settings_store: SettingsStore | None = None) -> None:
         self.settings = settings
@@ -240,12 +241,12 @@ class FolderPassContext:
         )
 
     def get_settings_snapshot(self) -> dict[str, Any]:
-        """Return current effective values for all editable FolderPass settings."""
+        """Return current effective values for all editable HookerMCP settings."""
         with self._settings_lock:
             return {spec.key: getattr(self.settings, spec.key) for spec in EDITABLE_SETTINGS}
 
     def update_setting(self, raw_key: str, raw_value: Any, *, persist: bool = True) -> dict[str, Any]:
-        """Validate, persist, and hot-apply a FolderPass runtime setting."""
+        """Validate, persist, and hot-apply a HookerMCP runtime setting."""
         key, value = parse_setting_value(raw_key, raw_value)
         spec = SETTINGS_BY_KEY[key]
         note = ""
@@ -310,10 +311,10 @@ class FolderPassContext:
 
     def _start_lan_listener(self, lan_ip: str, port: int) -> tuple[Any, Any]:
         """Spin up an on-demand secondary HTTP listener bound to the private LAN IP."""
-        lan_srv = FolderPassHTTPServer((lan_ip, port), self, is_secondary=True)
+        lan_srv = HookerHTTPServer((lan_ip, port), self, is_secondary=True)
         thread = threading.Thread(
             target=lan_srv.serve_forever,
-            name=f"folderpass-lan-{lan_ip}:{port}",
+            name=f"hookermcp-lan-{lan_ip}:{port}",
             daemon=True,
         )
         thread.start()
@@ -338,8 +339,8 @@ class FolderPassContext:
         return _stop, _is_alive
 
 
-class FolderPassHTTPServer(socketserver.ThreadingMixIn, http.server.HTTPServer):
-    """Multi-threaded HTTP/1.1 server for FolderPass MCP."""
+class HookerHTTPServer(socketserver.ThreadingMixIn, http.server.HTTPServer):
+    """Multi-threaded HTTP/1.1 server for HookerMCP."""
 
     daemon_threads = True
     allow_reuse_address = True
@@ -347,27 +348,54 @@ class FolderPassHTTPServer(socketserver.ThreadingMixIn, http.server.HTTPServer):
     def __init__(
         self,
         server_address: tuple[str, int],
-        ctx: FolderPassContext,
+        ctx: HookerContext,
         *,
         is_secondary: bool = False,
     ) -> None:
         self.ctx = ctx
-        super().__init__(server_address, FolderPassRequestHandler)
+        super().__init__(server_address, HookerRequestHandler)
         if not is_secondary:
             bound_host = str(self.server_address[0] or ctx.settings.host)
             bound_port = int(self.server_address[1])
             ctx.exposure.set_local_url(f"http://{bound_host}:{bound_port}")
 
 
-class FolderPassRequestHandler(http.server.BaseHTTPRequestHandler):
+_ICON_SVG_CACHE: bytes | None = None
+_FALLBACK_ICON_SVG = (
+    b'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">'
+    b'<rect x="2" y="2" width="60" height="60" rx="14" fill="#110e1d" stroke="#ff2e88" stroke-width="3"/>'
+    b'<path d="M10 34 C18 24, 27 20, 32 25 C37 20, 46 24, 54 34 C46 44, 38 48, 32 48 C26 48, 18 44, 10 34 Z" fill="#e11d5a"/>'
+    b'<rect x="25" y="14" width="4" height="12" rx="2" fill="#38bdf8"/>'
+    b'<rect x="35" y="14" width="4" height="12" rx="2" fill="#38bdf8"/>'
+    b'<rect x="21" y="24" width="22" height="16" rx="8" fill="#e2f1ff"/>'
+    b'</svg>'
+)
+
+
+def _load_brand_icon_svg() -> bytes:
+    global _ICON_SVG_CACHE
+    if _ICON_SVG_CACHE is not None:
+        return _ICON_SVG_CACHE
+    candidate = Path(__file__).resolve().parent.parent / "assets" / "hookermcp-icon.svg"
+    try:
+        if candidate.is_file():
+            _ICON_SVG_CACHE = candidate.read_bytes()
+            return _ICON_SVG_CACHE
+    except OSError:
+        pass
+    _ICON_SVG_CACHE = _FALLBACK_ICON_SVG
+    return _ICON_SVG_CACHE
+
+
+class HookerRequestHandler(http.server.BaseHTTPRequestHandler):
     """HTTP/1.1 handler implementing MCP Streamable HTTP + OAuth 2.1 PKCE."""
 
     protocol_version = "HTTP/1.1"
-    server_version = f"FolderPassMCP/{__version__}"
+    server_version = f"HookerMCP/{__version__}"
     sys_version = ""
 
     @property
-    def ctx(self) -> FolderPassContext:
+    def ctx(self) -> HookerContext:
         return self.server.ctx  # type: ignore[attr-defined]
 
     def _ingress_identity(self) -> IngressIdentity:
@@ -701,6 +729,15 @@ class FolderPassRequestHandler(http.server.BaseHTTPRequestHandler):
             )
             return
 
+        if path in ("/favicon.svg", "/favicon.ico"):
+            self._send_bytes(
+                HTTPStatus.OK,
+                _load_brand_icon_svg(),
+                content_type="image/svg+xml; charset=utf-8",
+                extra_headers={"Cache-Control": "public, max-age=86400"},
+            )
+            return
+
         if path == "/authorize":
             qs = parse_qs(parsed.query)
             self._render_authorize_form(qs, error_msg="")
@@ -869,27 +906,38 @@ class FolderPassRequestHandler(http.server.BaseHTTPRequestHandler):
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
-  <title>Authorize FolderPass MCP</title>
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg">
+  <title>Authorize HookerMCP</title>
   <style>
-    body {{ font-family: system-ui, -apple-system, sans-serif; background: #0f172a; color: #e2e8f0; margin: 0; padding: 32px 16px; }}
-    .card {{ max-width: 520px; margin: 0 auto; background: #1e293b; border: 1px solid #334155; border-radius: 14px; padding: 28px; box-shadow: 0 12px 32px rgba(0,0,0,.35); }}
-    h1 {{ margin: 0 0 8px; font-size: 20px; color: #f8fafc; }}
+    body {{ font-family: system-ui, -apple-system, sans-serif; background: radial-gradient(circle at top, #1b1128 0%, #090b12 72%); color: #e2e8f0; margin: 0; padding: 32px 16px; min-height: 100vh; box-sizing: border-box; }}
+    .card {{ max-width: 520px; margin: 0 auto; background: #141827; border: 1px solid #332645; border-radius: 16px; padding: 28px; box-shadow: 0 14px 36px rgba(0,0,0,.48); }}
+    .brand {{ display: flex; align-items: center; gap: 14px; margin-bottom: 14px; }}
+    .brand img {{ width: 48px; height: 48px; border-radius: 12px; flex-shrink: 0; }}
+    h1 {{ margin: 0; font-size: 21px; color: #f8fafc; letter-spacing: .2px; }}
+    .sub {{ margin: 2px 0 0; font-size: 12px; color: #94a3b8; }}
     p {{ margin: 8px 0 14px; font-size: 14px; color: #cbd5e1; line-height: 1.5; }}
     ul {{ list-style: none; padding: 0; margin: 0 0 18px; }}
     li {{ padding: 6px 0; font-size: 14px; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }}
-    code {{ background: #0f172a; color: #38bdf8; padding: 2px 7px; border-radius: 5px; font-size: 13px; }}
+    code {{ background: #0b0e18; color: #38bdf8; padding: 2px 7px; border-radius: 5px; font-size: 13px; }}
     .badge {{ font-size: 11px; font-weight: 700; padding: 2px 6px; border-radius: 4px; }}
     .rw {{ background: #14532d; color: #86efac; }}
     .ro {{ background: #1e3a8a; color: #93c5fd; }}
     .err {{ background: #450a0a; border: 1px solid #dc2626; color: #fecaca; padding: 10px 12px; border-radius: 8px; font-size: 13px; margin-bottom: 14px; }}
-    input[type=password] {{ width: 100%; box-sizing: border-box; padding: 11px 12px; font-size: 16px; background: #0f172a; color: #f8fafc; border: 1px solid #475569; border-radius: 8px; margin: 6px 0 14px; }}
-    button {{ width: 100%; padding: 11px 16px; font-size: 15px; font-weight: 600; color: #fff; background: #2563eb; border: 0; border-radius: 8px; cursor: pointer; }}
-    button:hover {{ background: #1d4ed8; }}
+    input[type=password] {{ width: 100%; box-sizing: border-box; padding: 11px 12px; font-size: 16px; background: #0b0e18; color: #f8fafc; border: 1px solid #475569; border-radius: 8px; margin: 6px 0 14px; }}
+    input[type=password]:focus {{ outline: none; border-color: #ff2e88; box-shadow: 0 0 0 2px rgba(255,46,136,.25); }}
+    button {{ width: 100%; padding: 11px 16px; font-size: 15px; font-weight: 700; color: #fff; background: linear-gradient(90deg, #e11d5a 0%, #9333ea 55%, #0891b2 100%); border: 0; border-radius: 8px; cursor: pointer; }}
+    button:hover {{ filter: brightness(1.08); }}
   </style>
 </head>
 <body>
   <div class="card">
-    <h1>Authorize FolderPass MCP</h1>
+    <div class="brand">
+      <img src="/favicon.svg" alt="HookerMCP">
+      <div>
+        <h1>Authorize HookerMCP</h1>
+        <div class="sub">Unified Local Workspace &amp; MCP Hub</div>
+      </div>
+    </div>
     <p>Mode: <strong>{html.escape(mode_label)}</strong></p>
     <p>Mounted workspaces accessible after approval:</p>
     <ul>{ws_html}</ul>
@@ -898,7 +946,7 @@ class FolderPassRequestHandler(http.server.BaseHTTPRequestHandler):
       {hidden_inputs}
       <label for="pin" style="font-size:13px;color:#94a3b8;">Enter local server PIN:</label>
       <input id="pin" type="password" name="pin" autocomplete="one-time-code" placeholder="PIN from terminal or server env" autofocus required>
-      <button type="submit">Approve Access</button>
+      <button type="submit">Approve &amp; Hook In</button>
     </form>
   </div>
 </body>
@@ -1233,7 +1281,7 @@ class FolderPassRequestHandler(http.server.BaseHTTPRequestHandler):
                     srv_name, orig_name = tname.split("__", 1)
                     grouped_tools.setdefault(srv_name, []).append(orig_name)
                 else:
-                    grouped_tools.setdefault("folderpass", []).append(tname)
+                    grouped_tools.setdefault("hookermcp", []).append(tname)
             tools_preview: list[str] = []
             for grp_name, names in grouped_tools.items():
                 tools_preview.append(f"{grp_name} ({len(names)}): {', '.join(names)}")

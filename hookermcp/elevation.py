@@ -1,4 +1,4 @@
-"""Secure native OS privilege elevation for FolderPass MCP.
+"""Secure native OS privilege elevation for HookerMCP.
 
 Design goals:
 - Passwords NEVER pass through the LLM, MCP payloads, Python memory, or audit logs.
@@ -180,7 +180,7 @@ def format_approval_prompt(req: ElevationRequest) -> str:
         cmd_disp = cmd_disp[:MAX_DIALOG_COMMAND_CHARS] + "\n...[command truncated in preview]"
 
     lines: list[str] = [
-        "FolderPass MCP is requesting ADMINISTRATOR (root) privileges.",
+        "HookerMCP is requesting ADMINISTRATOR (root) privileges.",
         "",
         f"Workspace : {req.workspace}",
         f"Directory : {req.cwd}",
@@ -200,7 +200,7 @@ def format_approval_prompt(req: ElevationRequest) -> str:
     lines.extend(
         [
             "",
-            "Note: FolderPass pre-edit file snapshots do NOT automatically cover",
+            "Note: HookerMCP pre-edit file snapshots do NOT automatically cover",
             "arbitrary root shell changes outside workspace write tools.",
             "",
             "Click 'Approve & Authenticate' only if you trust this exact command.",
@@ -464,7 +464,7 @@ class NativeElevator:
 
         if not used_gtk_ok:
             prompt_text = format_approval_prompt(req)
-            title = "FolderPass MCP — Admin Privilege Request"
+            title = "HookerMCP — Admin Privilege Request"
 
             if zenity:
                 review_cmd = [
@@ -581,7 +581,7 @@ class NativeElevator:
         review_script = (
             "on run argv\n"
             '  set msg to item 1 of argv\n'
-            '  display dialog msg with title "FolderPass MCP — Admin Privilege Request" '
+            '  display dialog msg with title "HookerMCP — Admin Privilege Request" '
             'buttons {"Deny", "Approve & Authenticate"} default button "Deny" '
             'cancel button "Deny" with icon caution\n'
             "end run\n"
@@ -653,7 +653,7 @@ class NativeElevator:
 
         env = self._current_env()
         prompt_text = format_approval_prompt(req)
-        with tempfile.TemporaryDirectory(prefix="folderpass-uac-") as tmp_dir:
+        with tempfile.TemporaryDirectory(prefix="hookermcp-uac-") as tmp_dir:
             tmp_path = Path(tmp_dir)
             prompt_file = tmp_path / "prompt.txt"
             cmd_file = tmp_path / "cmd.ps1"
@@ -666,7 +666,7 @@ class NativeElevator:
                 "Add-Type -AssemblyName System.Windows.Forms; "
                 f"$msg = Get-Content -Raw -LiteralPath '{str(prompt_file).replace(chr(39), chr(39)*2)}'; "
                 "$res = [System.Windows.Forms.MessageBox]::Show("
-                "$msg, 'FolderPass MCP — Admin Privilege Request', "
+                "$msg, 'HookerMCP — Admin Privilege Request', "
                 "[System.Windows.Forms.MessageBoxButtons]::YesNo, "
                 "[System.Windows.Forms.MessageBoxIcon]::Warning, "
                 "[System.Windows.Forms.MessageBoxDefaultButton]::Button2); "

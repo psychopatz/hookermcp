@@ -1,4 +1,4 @@
-"""Zero-dependency stdio MCP bridge for mounting external MCP servers inside FolderPass."""
+"""Zero-dependency stdio MCP bridge for mounting external MCP servers inside HookerMCP."""
 
 from __future__ import annotations
 
@@ -219,7 +219,7 @@ class StdioMcpClient:
 
 
 class McpBridge:
-    """Aggregates multiple external stdio MCP servers behind FolderPass."""
+    """Aggregates multiple external stdio MCP servers behind HookerMCP."""
 
     def __init__(self, specs: list[McpServerSpec]) -> None:
         self._clients: dict[str, StdioMcpClient] = {}
@@ -240,7 +240,7 @@ class McpBridge:
             try:
                 tools.extend(client.list_tools())
             except Exception:
-                # Fault-isolated: skip unavailable external MCP without breaking FolderPass
+                # Fault-isolated: skip unavailable external MCP without breaking HookerMCP
                 continue
         return tools
 

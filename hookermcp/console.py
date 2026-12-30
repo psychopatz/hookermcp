@@ -1,4 +1,4 @@
-"""Gemini CLI-style, thread-safe, bounded terminal activity logger for FolderPass MCP.
+"""Gemini CLI-style, thread-safe, bounded terminal activity logger for HookerMCP.
 
 Purely visual terminal output — never modifies MCP payloads or LLM tool results.
 """
@@ -20,7 +20,7 @@ from urllib.parse import quote
 from .batch import classify_batch
 from .config import WorkspaceConfigLoader
 from .redactor import SecretRedactor
-from .tui import FolderPassTUI, TuiEvent
+from .tui import HookerTUI, TuiEvent
 
 _MAX_EDIT_LINES = 12
 _MAX_WRITE_LINES = 10
@@ -294,9 +294,9 @@ class TerminalActivityLogger:
         self._compact = False
         self._seq = 0
         self._history: deque[tuple[int, str, str]] = deque(maxlen=_HISTORY_LIMIT)
-        self._tui: FolderPassTUI | None = None
+        self._tui: HookerTUI | None = None
 
-    def attach_tui(self, tui: FolderPassTUI) -> None:
+    def attach_tui(self, tui: HookerTUI) -> None:
         self._tui = tui
 
     def _resolve_abs_path(self, ws: str, rel: str) -> str:
@@ -1121,7 +1121,7 @@ class TerminalActivityLogger:
                         old_no += 1
                         new_no += 1
             hunk_meta = f" ({len(hunks)} hunks)" if len(hunks) > 1 else ""
-            drift_meta = "  ⚡hint" if "[FolderPass hint:" in (result_text or "") else ""
+            drift_meta = "  ⚡hint" if "[HookerMCP hint:" in (result_text or "") else ""
             return TuiEvent(eid, ts, "Edit  ", _YELLOW + _BOLD, "", file_lbl, abs_path, f"+{added} -{removed}{hunk_meta}{drift_meta}  {dur}", body)
         if tool_name == "run_command":
             raw_cmd = str(a.get("command") or "").strip()
@@ -1231,5 +1231,5 @@ class TerminalActivityLogger:
                         )
                         sys.stdout.flush()
 
-        t = threading.Thread(target=_loop, name="folderpass-console-keys", daemon=True)
+        t = threading.Thread(target=_loop, name="hookermcp-console-keys", daemon=True)
         t.start()
