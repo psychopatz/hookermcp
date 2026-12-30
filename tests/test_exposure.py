@@ -153,13 +153,13 @@ class ExposureRegistryAndAuthTests(unittest.TestCase):
         self.assertEqual(normalize_host("[::1]:8787"), "::1")
         self.assertEqual(normalize_host("127.0.0.1:8787"), "127.0.0.1")
 
-        self.assertEqual(parse_local_mcp_path("/local/fp_loc_abc123/mcp"), "fp_loc_abc123")
-        self.assertIsNone(parse_local_mcp_path("/local/fp_loc_abc123/other"))
+        self.assertEqual(parse_local_mcp_path("/local/hk_loc_abc123/mcp"), "hk_loc_abc123")
+        self.assertIsNone(parse_local_mcp_path("/local/hk_loc_abc123/other"))
         self.assertIsNone(parse_local_mcp_path("/local//mcp"))
         self.assertIsNone(parse_local_mcp_path("/mcp"))
 
-        self.assertEqual(_redact_log_path("/local/fp_loc_secret/mcp"), "/local/<redacted>/mcp")
-        self.assertNotIn("fp_loc_secret", _redact_log_path("/local/fp_loc_secret/mcp"))
+        self.assertEqual(_redact_log_path("/local/hk_loc_secret/mcp"), "/local/<redacted>/mcp")
+        self.assertNotIn("hk_loc_secret", _redact_log_path("/local/hk_loc_secret/mcp"))
         self.assertEqual(_redact_log_path("/mcp"), "/mcp")
 
     def test_ephemeral_tokens_are_ram_only_host_bound_and_mode_isolated(self) -> None:
@@ -169,7 +169,7 @@ class ExposureRegistryAndAuthTests(unittest.TestCase):
             bearer_tok = store.mint_ephemeral_token(allowed_host="alpha.tunnel.example", mode="bearer")
             local_tok = store.mint_ephemeral_token(allowed_host="127.0.0.1", mode="local_path")
 
-            self.assertTrue(bearer_tok.startswith("fp_exp_"))
+            self.assertTrue(bearer_tok.startswith("hk_exp_"))
             self.assertEqual(len(local_tok), 8)
             self.assertTrue(local_tok.isalnum())
 
@@ -299,7 +299,7 @@ class ExposureRegistryAndAuthTests(unittest.TestCase):
                 self.assertEqual(started[0].auth_mode, "header")
                 self.assertTrue(started[0].supports_rotate)
                 self.assertEqual(started[0].helper_url, NGROK_STATIC_DOMAIN_GUIDE_URL)
-                self.assertTrue(started[0].token.startswith("fp_exp_"))
+                self.assertTrue(started[0].token.startswith("hk_exp_"))
                 self.assertTrue(store.is_valid_bearer(f"Bearer {started[0].token}", request_host="demo-hub.ngrok-free.dev"))
                 self.assertEqual(started[0].mcp_url, "https://demo-hub.ngrok-free.dev/mcp")
                 self.assertIn("demo-hub.ngrok-free.dev", mgr1.active_hosts())
@@ -420,7 +420,7 @@ class MultiIngressExposureServerTests(unittest.TestCase):
         # While Local is OFF, /local/<anything>/mcp returns 404
         st_off, _, _ = self._request(
             "POST",
-            "/local/fp_loc_nonexistent/mcp",
+            "/local/hk_loc_nonexistent/mcp",
             body=json.dumps({"jsonrpc": "2.0", "id": 1, "method": "ping", "params": {}}),
             headers={"Content-Type": "application/json"},
         )
@@ -636,7 +636,7 @@ class MultiIngressExposureServerTests(unittest.TestCase):
         self.assertTrue(cf2.is_active)
         self.assertEqual(ng1.auth_mode, "header")
         self.assertEqual(cf2.auth_mode, "header")
-        self.assertTrue(ng1.token.startswith("fp_exp_"))
+        self.assertTrue(ng1.token.startswith("hk_exp_"))
         self.assertNotEqual(ng1.token, cf2.token)
 
         st_ng_ok, _, _ = self._request(
@@ -706,7 +706,7 @@ class TuiExposureInteractionTests(unittest.TestCase):
         self.tui = HookerTUI(
             public_url="",
             pin_hint="TuiPin1234567890",
-            workspaces=["home", "folderpass"],
+            workspaces=["home", "hookermcp"],
             version="0.1.0",
             safe_mode=False,
             allow_sudo=True,

@@ -769,6 +769,7 @@ class HookerRequestHandler(http.server.BaseHTTPRequestHandler):
 
         if path == "/authorize":
             qs = parse_qs(parsed.query)
+            self._log_authorize_prompt(qs)
             self._render_authorize_form(qs, error_msg="")
             return
 
@@ -801,6 +802,9 @@ class HookerRequestHandler(http.server.BaseHTTPRequestHandler):
                 s.provider: {"state": s.state, "auth_mode": s.auth_mode}
                 for s in self.ctx.exposure.snapshots()
             }
+            if self._wants_html_status():
+                self._render_status_page(workspaces=workspaces, all_exps=all_exps)
+                return
             self._send_json(
                 HTTPStatus.OK,
                 {
@@ -885,6 +889,207 @@ class HookerRequestHandler(http.server.BaseHTTPRequestHandler):
             self._send_json(exc.status, {"error": "bad_request", "message": exc.message})
             return None
 
+    def _wants_html_status(self) -> bool:
+        """Return True when the client is a web browser requesting HTML on GET /."""
+        accept = (self.headers.get("Accept") or "").lower()
+        if "text/html" not in accept:
+            return False
+        if "application/json" in accept and accept.find("application/json") < accept.find("text/html"):
+            return False
+        return True
+
+    def _resolve_authorize_client(self, client_id: str, redirect_uri: str) -> tuple[str, str, bool]:
+        """Resolve safe display metadata `(client_name, callback_host, is_https)` for OAuth prompts."""
+        client_rec = self.ctx.oauth.get_client(client_id)
+        raw_client_name = str((client_rec or {}).get("client_name") or "").strip()
+        parsed_redir = urlparse(redirect_uri) if redirect_uri else None
+        callback_host = (parsed_redir.hostname or "").strip() if parsed_redir else ""
+        callback_scheme = (parsed_redir.scheme or "").lower() if parsed_redir else ""
+        is_https_cb = callback_scheme == "https"
+        if not raw_client_name:
+            host_l = callback_host.lower()
+            if "gemini" in host_l or "google" in host_l:
+                raw_client_name = "Gemini Web"
+            elif "claude" in host_l or "anthropic" in host_l:
+                raw_client_name = "Claude Web"
+            elif "chatgpt" in host_l or "openai" in host_l:
+                raw_client_name = "ChatGPT Web"
+            elif callback_host:
+                raw_client_name = callback_host
+            else:
+                raw_client_name = "Web AI Client"
+        return raw_client_name, callback_host, is_https_cb
+
+    def _log_authorize_prompt(self, qs: dict[str, list[str]]) -> None:
+        """Surface an immediate TUI/console alert and audit entry when /authorize is opened."""
+        cid = qs.get("client_id", [""])[0]
+        redir = qs.get("redirect_uri", [""])[0]
+        client_name, cb_host, _ = self._resolve_authorize_client(cid, redir)
+        ident = self._ingress_identity()
+        peer_ip = str((self.client_address[0] if self.client_address else "") or "").strip()
+        target_part = f" ({cb_host})" if cb_host and cb_host.lower() != client_name.lower() else ""
+        ip_part = f"peer {peer_ip}" if peer_ip else ""
+        self.ctx.audit.log("auth_prompt", ok=True, host=cb_host or peer_ip)
+        self.ctx.console.log_rpc_event(
+            "auth_prompt",
+            source_label=ident.label,
+            source_kind=ident.kind,
+            summary=f"OAuth consent opened by {client_name}{target_part}",
+            meta=ip_part,
+            is_noise=False,
+        )
+        self._rpc_logged = True
+
+    def _render_status_page(
+        self,
+        *,
+        workspaces: Mapping[str, Any],
+        all_exps: Mapping[str, dict[str, Any]],
+    ) -> None:
+        """Render a clean dark-mode HookerMCP Hub status page for browser visits to GET /."""
+        mode_cls = "safe" if self.ctx.settings.safe_mode else "full"
+        mode_txt = "SAFE MODE" if self.ctx.settings.safe_mode else "FULL MODE"
+        pills = [f'<span class="pill {mode_cls}">{mode_txt}</span>']
+        if self.ctx.settings.allow_sudo:
+            pills.append('<span class="pill sudo">SUDO GATE</span>')
+        if self.ctx.settings.redact_secrets:
+            pills.append('<span class="pill shield">SECRET SHIELD</span>')
+        if self.ctx.settings.enable_snapshots:
+            pills.append('<span class="pill snap">UNDO SNAPSHOTS</span>')
+
+        ws_chips = "".join(
+            f'<span class="chip"><code>{html.escape(alias)}</code>'
+            f'<span class="b {"rw" if workspaces[alias].is_writable else "ro"}">'
+            f'{"RW" if workspaces[alias].is_writable else "RO"}</span></span>'
+            for alias in sorted(workspaces)
+        ) or '<span class="muted">None configured</span>'
+
+        try:
+            mcp_list = self.ctx.mcp_bridge.server_statuses()
+        except Exception:
+            mcp_list = []
+        mcp_chips = "".join(
+            f'<span class="chip mcp">{html.escape(str(item.get("name") or ""))}</span>'
+            for item in mcp_list
+            if str(item.get("name") or "").strip()
+        )
+        mcp_block = (
+            f'<div class="blk"><div class="lbl">Bridged Stdio MCPs ({len(mcp_list)})</div>'
+            f'<div class="chips">{mcp_chips}</div></div>'
+            if mcp_chips
+            else ""
+        )
+
+        exp_rows = []
+        for prov, info in all_exps.items():
+            st = str(info.get("state") or "inactive")
+            dot = "ok" if st == "active" else ("warn" if st == "starting" else "idle")
+            exp_rows.append(
+                f'<span class="chip"><span class="dot {dot}"></span>'
+                f'{html.escape(prov)} <span class="muted">{html.escape(st)}</span></span>'
+            )
+        exp_html = "".join(exp_rows) or '<span class="muted">Local loopback only</span>'
+
+        page = f"""<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg">
+  <title>HookerMCP — Hub Status</title>
+  <style>
+    * {{ box-sizing: border-box; }}
+    body {{
+      font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+      background:
+        radial-gradient(620px circle at 14% 10%, rgba(255, 46, 136, 0.16), transparent 60%),
+        radial-gradient(560px circle at 86% 90%, rgba(34, 211, 238, 0.14), transparent 60%),
+        #090b12;
+      color: #f1f5f9;
+      margin: 0;
+      padding: 28px 16px;
+      min-height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }}
+    .card {{
+      width: 100%;
+      max-width: 520px;
+      position: relative;
+      background: rgba(18, 21, 36, 0.9);
+      border: 1px solid rgba(255, 255, 255, 0.09);
+      border-radius: 20px;
+      padding: 26px;
+      box-shadow: 0 24px 60px rgba(0, 0, 0, 0.56);
+      overflow: hidden;
+    }}
+    .card::before {{
+      content: "";
+      position: absolute;
+      inset: 0 0 auto 0;
+      height: 3px;
+      background: linear-gradient(90deg, #ff2e88, #a855f7 52%, #22d3ee);
+    }}
+    .head {{ display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 16px; }}
+    .brand {{ display: flex; align-items: center; gap: 12px; }}
+    .brand img {{ width: 48px; height: 48px; border-radius: 12px; }}
+    h1 {{ margin: 0; font-size: 20px; font-weight: 800; }}
+    .w1 {{ color: #ffe4ef; }} .w2 {{ color: #67e8f9; }}
+    .sub {{ font-size: 12px; color: #94a3b8; margin-top: 2px; }}
+    .online {{ display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 700; color: #6ee7b7; background: rgba(16, 185, 129, 0.14); border: 1px solid rgba(16, 185, 129, 0.34); padding: 4px 10px; border-radius: 999px; }}
+    .dot {{ width: 7px; height: 7px; border-radius: 50%; display: inline-block; }}
+    .dot.ok {{ background: #34d399; box-shadow: 0 0 8px rgba(52, 211, 153, 0.75); }}
+    .dot.warn {{ background: #fbbf24; }} .dot.idle {{ background: #64748b; }}
+    .pills {{ display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 16px; }}
+    .pill {{ font-size: 10.5px; font-weight: 700; padding: 3px 8px; border-radius: 999px; border: 1px solid transparent; }}
+    .pill.safe {{ background: rgba(16, 185, 129, 0.14); color: #6ee7b7; border-color: rgba(16, 185, 129, 0.3); }}
+    .pill.full {{ background: rgba(245, 158, 11, 0.14); color: #fcd34d; border-color: rgba(245, 158, 11, 0.34); }}
+    .pill.sudo {{ background: rgba(239, 68, 68, 0.15); color: #fca5a5; border-color: rgba(239, 68, 68, 0.34); }}
+    .pill.shield {{ background: rgba(34, 211, 238, 0.12); color: #67e8f9; border-color: rgba(34, 211, 238, 0.3); }}
+    .pill.snap {{ background: rgba(168, 85, 247, 0.14); color: #d8b4fe; border-color: rgba(168, 85, 247, 0.3); }}
+    .blk {{ margin-bottom: 14px; }}
+    .lbl {{ font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.65px; color: #94a3b8; margin-bottom: 7px; }}
+    .chips {{ display: flex; flex-wrap: wrap; gap: 6px; }}
+    .chip {{ display: inline-flex; align-items: center; gap: 6px; font-size: 12px; background: rgba(9, 12, 22, 0.72); border: 1px solid rgba(148, 163, 184, 0.18); border-radius: 8px; padding: 4px 8px; }}
+    .chip.mcp {{ border-color: rgba(168, 85, 247, 0.3); font-family: ui-monospace, monospace; }}
+    code {{ font-family: ui-monospace, monospace; color: #e2e8f0; }}
+    .b {{ font-size: 10px; font-weight: 800; padding: 1px 5px; border-radius: 4px; }}
+    .rw {{ background: rgba(20, 83, 45, 0.75); color: #86efac; }}
+    .ro {{ background: rgba(30, 58, 138, 0.75); color: #93c5fd; }}
+    .muted {{ color: #64748b; font-size: 11.5px; }}
+    .foot {{ margin-top: 14px; padding-top: 12px; border-top: 1px solid rgba(148, 163, 184, 0.15); font-size: 12px; color: #94a3b8; }}
+    .foot code {{ color: #67e8f9; background: rgba(9, 12, 22, 0.8); padding: 2px 6px; border-radius: 5px; }}
+  </style>
+</head>
+<body>
+  <section class="card">
+    <div class="head">
+      <div class="brand">
+        <img src="/favicon.svg" alt="HookerMCP">
+        <div>
+          <h1><span class="w1">HOOKER</span><span class="w2">MCP</span></h1>
+          <div class="sub">v{html.escape(__version__)} &middot; Unified Local MCP Hub</div>
+        </div>
+      </div>
+      <span class="online"><span class="dot ok"></span>Online</span>
+    </div>
+    <div class="pills">{"".join(pills)}</div>
+    <div class="blk">
+      <div class="lbl">Mounted Workspaces ({len(workspaces)})</div>
+      <div class="chips">{ws_chips}</div>
+    </div>
+    {mcp_block}
+    <div class="blk">
+      <div class="lbl">Exposures</div>
+      <div class="chips">{exp_html}</div>
+    </div>
+    <div class="foot">Connect your AI client to <code>/mcp</code> (OAuth 2.1 + PKCE).</div>
+  </section>
+</body>
+</html>"""
+        self._send_html(HTTPStatus.OK, page)
+
     def _render_authorize_form(
         self,
         qs: dict[str, list[str]],
@@ -908,24 +1113,9 @@ class HookerRequestHandler(http.server.BaseHTTPRequestHandler):
         )
 
         # Resolve requesting client display info (never leaks server secrets or local paths).
-        client_rec = self.ctx.oauth.get_client(fields["client_id"])
-        raw_client_name = str((client_rec or {}).get("client_name") or "").strip()
-        parsed_redir = urlparse(fields["redirect_uri"]) if fields["redirect_uri"] else None
-        callback_host = (parsed_redir.hostname or "").strip() if parsed_redir else ""
-        callback_scheme = (parsed_redir.scheme or "").lower() if parsed_redir else ""
-        is_https_cb = callback_scheme == "https"
-        if not raw_client_name:
-            host_l = callback_host.lower()
-            if "gemini" in host_l or "google" in host_l:
-                raw_client_name = "Gemini Web"
-            elif "claude" in host_l or "anthropic" in host_l:
-                raw_client_name = "Claude Web"
-            elif "chatgpt" in host_l or "openai" in host_l:
-                raw_client_name = "ChatGPT Web"
-            elif callback_host:
-                raw_client_name = callback_host
-            else:
-                raw_client_name = "Web AI Client"
+        raw_client_name, callback_host, is_https_cb = self._resolve_authorize_client(
+            fields["client_id"], fields["redirect_uri"]
+        )
 
         pkce_method = (fields["code_challenge_method"] or "S256").upper()
         has_pkce = bool(fields["code_challenge"])

@@ -800,6 +800,62 @@ class HookerTests(HookerServerTestBase):
             hashlib.sha256(b"hookermcp-pin-v1:LegacyPin9999").hexdigest(),
         )
 
+    def test_browser_status_page_audit_rotation_and_doctor_mcp_check(self) -> None:
+        import contextlib
+        import io
+        from hookermcp.audit import AuditLogger
+
+        # Content-negotiated GET / returns HTML for browsers and JSON for API/CLI probes
+        st_html, hdrs_html, raw_html = self._request("GET", "/", headers={"Accept": "text/html,application/xhtml+xml"})
+        self.assertEqual(st_html, 200)
+        self.assertIn("text/html", hdrs_html.get("content-type", ""))
+        self.assertIn(b"HookerMCP", raw_html)
+        self.assertIn(b"/favicon.svg", raw_html)
+        self.assertNotIn(str(self.base_dir).encode("utf-8"), raw_html)
+
+        st_json, hdrs_json, raw_json = self._request("GET", "/", headers={"Accept": "application/json"})
+        self.assertEqual(st_json, 200)
+        self.assertIn("application/json", hdrs_json.get("content-type", ""))
+        self.assertEqual(json.loads(raw_json)["server"]["name"], "hookermcp")
+
+        # GET /authorize writes an auth_prompt entry to audit.jsonl
+        st_a, _ha, _ra = self._request("GET", "/authorize?redirect_uri=https://gemini.google.com/cb")
+        self.assertEqual(st_a, 200)
+        audit_events = [r.get("event") for r in AuditLogger(self.state_dir).read_recent(limit=20)]
+        self.assertIn("auth_prompt", audit_events)
+
+        # AuditLogger automatically rotates audit.jsonl when exceeding max_bytes
+        rot_dir = self.base_dir / "rot_audit"
+        rot_log = AuditLogger(rot_dir, max_bytes=250, backup_count=2)
+        for i in range(12):
+            rot_log.log("test_event", path=f"file_{i}.txt", reason="x" * 40)
+        self.assertTrue((rot_dir / "audit.jsonl").is_file())
+        self.assertTrue((rot_dir / "audit.jsonl.1").is_file())
+        self.assertTrue((rot_dir / "audit.jsonl.2").is_file())
+        self.assertFalse((rot_dir / "audit.jsonl.3").exists())
+
+        # hooker doctor verifies configured mcpServers executables
+        mcp_cfg = self.base_dir / "workspaces_with_mcp.json"
+        mcp_cfg.write_text(
+            json.dumps(
+                {
+                    "notes": {"path": str(self.rw_dir), "mode": "rw"},
+                    "mcpServers": {
+                        "ok-srv": {"command": sys.executable, "args": []},
+                        "missing-srv": {"command": "/nonexistent/hookermcp-missing-bin", "args": []},
+                    },
+                }
+            ),
+            encoding="utf-8",
+        )
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            rc = cli_main(["doctor", "--config", str(mcp_cfg), "--host", self._addr()[0], "--port", str(self._addr()[1])])
+        out = buf.getvalue()
+        self.assertEqual(rc, 0)
+        self.assertIn("ok-srv [ready]", out)
+        self.assertIn("missing-srv", out)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import io
 import json
+import shutil
 import signal
 import sys
 import urllib.error
@@ -35,6 +36,7 @@ from .config import (
 )
 from .elevation import NativeElevator
 from .exposure import list_exposure_providers
+from .mcp_bridge import parse_mcp_servers_from_file
 from .server import HookerContext, HookerHTTPServer, decode_chunked_stream
 from .snapshots import SnapshotError, SnapshotStore
 
@@ -388,6 +390,25 @@ def _cmd_doctor(args: argparse.Namespace) -> int:
     except ConfigError as exc:
         print(f"[FAIL] Config error: {exc}")
         all_ok = False
+
+    if cfg_path is not None and cfg_path.is_file():
+        mcp_specs = parse_mcp_servers_from_file(cfg_path)
+        if mcp_specs:
+            print(f"[PASS] Found {len(mcp_specs)} bridged stdio MCP server(s):")
+            for spec in mcp_specs:
+                if not spec.enabled:
+                    print(f"       - {spec.name} [disabled]")
+                    continue
+                cmd_path = Path(spec.command).expanduser()
+                resolved = (
+                    str(cmd_path)
+                    if (cmd_path.is_file() and os.access(cmd_path, os.X_OK))
+                    else shutil.which(spec.command)
+                )
+                if resolved:
+                    print(f"       - {spec.name} [ready] -> {resolved}")
+                else:
+                    print(f"[WARN] Bridged MCP '{spec.name}' executable not found: {spec.command}")
 
     local_base = f"http://{args.host}:{args.port}"
     _check_endpoint_pair("local", local_base)

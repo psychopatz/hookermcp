@@ -10,13 +10,57 @@ from pathlib import Path
 from typing import Any
 
 
-class AuditLogger:
-    """Thread-safe append-only JSONL audit trail in `<state_dir>/audit.jsonl`."""
+DEFAULT_AUDIT_MAX_BYTES = 5 * 1024 * 1024  # 5 MiB per file
+DEFAULT_AUDIT_BACKUP_COUNT = 2
 
-    def __init__(self, state_dir: Path) -> None:
+
+class AuditLogger:
+    """Thread-safe append-only JSONL audit trail in `<state_dir>/audit.jsonl` with size rotation."""
+
+    def __init__(
+        self,
+        state_dir: Path,
+        *,
+        max_bytes: int = DEFAULT_AUDIT_MAX_BYTES,
+        backup_count: int = DEFAULT_AUDIT_BACKUP_COUNT,
+    ) -> None:
         self.state_dir = state_dir
         self.log_path = state_dir / "audit.jsonl"
+        self.max_bytes = max(0, int(max_bytes))
+        self.backup_count = max(0, int(backup_count))
         self._lock = threading.Lock()
+
+    def _rotate_locked(self, incoming_bytes: int) -> None:
+        if self.max_bytes <= 0 or not self.log_path.is_file():
+            return
+        try:
+            cur_size = self.log_path.stat().st_size
+        except OSError:
+            return
+        if cur_size + incoming_bytes <= self.max_bytes:
+            return
+
+        if self.backup_count <= 0:
+            try:
+                self.log_path.unlink(missing_ok=True)
+            except OSError:
+                pass
+            return
+
+        for idx in range(self.backup_count, 1, -1):
+            src = self.state_dir / f"audit.jsonl.{idx - 1}"
+            dst = self.state_dir / f"audit.jsonl.{idx}"
+            if src.is_file():
+                try:
+                    os.replace(src, dst)
+                except OSError:
+                    pass
+        first_backup = self.state_dir / "audit.jsonl.1"
+        try:
+            os.replace(self.log_path, first_backup)
+            os.chmod(first_backup, 0o600)
+        except OSError:
+            pass
 
     def log(
         self,
@@ -88,15 +132,17 @@ class AuditLogger:
             record["snapshot_id"] = snapshot_id
 
         line = json.dumps(record, ensure_ascii=False) + "\n"
+        encoded = line.encode("utf-8")
         with self._lock:
             self.state_dir.mkdir(parents=True, exist_ok=True)
             try:
                 os.chmod(self.state_dir, 0o700)
             except OSError:
                 pass
+            self._rotate_locked(len(encoded))
             fd = os.open(self.log_path, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
             try:
-                os.write(fd, line.encode("utf-8"))
+                os.write(fd, encoded)
             finally:
                 os.close(fd)
 

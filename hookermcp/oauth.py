@@ -461,7 +461,7 @@ class OAuthStore:
         if norm_mode == "local_path":
             token = self._new_local_path_token()
         else:
-            token = "fp_exp_" + secrets.token_urlsafe(32)
+            token = "hk_exp_" + secrets.token_urlsafe(32)
         with self._lock:
             self._ephemeral_tokens[token] = {
                 "allowed_host": normalize_host(allowed_host),

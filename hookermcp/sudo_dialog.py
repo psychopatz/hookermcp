@@ -43,30 +43,30 @@ except (ValueError, ImportError):
 
 
 CSS = b"""
-window.fp-sudo-window {
+window.hk-sudo-window {
     background-color: #161922;
     color: #e6ebf5;
 }
-.fp-header {
+.hk-header {
     background-color: #1d212d;
     border-bottom: 1px solid #2b3142;
     padding: 16px 20px;
 }
-.fp-header-high {
+.hk-header-high {
     background-color: #291820;
     border-bottom: 1px solid #592635;
     padding: 16px 20px;
 }
-.fp-title {
+.hk-title {
     font-size: 15px;
     font-weight: 700;
     color: #f3f6fc;
 }
-.fp-subtitle {
+.hk-subtitle {
     font-size: 11.5px;
     color: #9aa5be;
 }
-.fp-badge-elevated {
+.hk-badge-elevated {
     background-color: #3d2c14;
     color: #f6c177;
     border: 1px solid #6b4c1d;
@@ -75,7 +75,7 @@ window.fp-sudo-window {
     font-size: 10.5px;
     font-weight: 700;
 }
-.fp-badge-high {
+.hk-badge-high {
     background-color: #541d29;
     color: #ff8fa3;
     border: 1px solid #8a2c40;
@@ -84,30 +84,30 @@ window.fp-sudo-window {
     font-size: 10.5px;
     font-weight: 700;
 }
-.fp-body {
+.hk-body {
     padding: 16px 20px 14px 20px;
 }
-.fp-meta-card {
+.hk-meta-card {
     background-color: #1c202b;
     border: 1px solid #2b3142;
     border-radius: 8px;
     padding: 12px 14px;
 }
-.fp-meta-key {
+.hk-meta-key {
     color: #7f8ca8;
     font-size: 11px;
     font-weight: 700;
 }
-.fp-meta-val {
+.hk-meta-val {
     color: #e6ebf5;
     font-size: 12px;
 }
-.fp-meta-mono {
+.hk-meta-mono {
     color: #a9b8d8;
     font-family: monospace;
     font-size: 11.5px;
 }
-.fp-ws-pill {
+.hk-ws-pill {
     background-color: #262e42;
     color: #82b1ff;
     border: 1px solid #384463;
@@ -117,43 +117,43 @@ window.fp-sudo-window {
     font-size: 11px;
     font-weight: 700;
 }
-.fp-warn-card {
+.hk-warn-card {
     background-color: #2e171e;
     border: 1px solid #752a3b;
     border-radius: 8px;
     padding: 10px 14px;
 }
-.fp-warn-title {
+.hk-warn-title {
     color: #ff8fa3;
     font-size: 11.5px;
     font-weight: 700;
 }
-.fp-warn-item {
+.hk-warn-item {
     color: #ffd0d9;
     font-size: 11.5px;
 }
-.fp-code-frame {
+.hk-code-frame {
     background-color: #11141c;
     border: 1px solid #2d3448;
     border-radius: 8px;
 }
-.fp-code-bar {
+.hk-code-bar {
     background-color: #1a1f2b;
     border-bottom: 1px solid #282f42;
     border-top-left-radius: 8px;
     border-top-right-radius: 8px;
     padding: 6px 12px;
 }
-.fp-code-label {
+.hk-code-label {
     color: #93a3c2;
     font-size: 10.5px;
     font-weight: 700;
 }
-.fp-code-meta {
+.hk-code-meta {
     color: #6c7a96;
     font-size: 10.5px;
 }
-button.fp-copy-btn {
+button.hk-copy-btn {
     background-image: none;
     background-color: #252c3d;
     color: #cbd5eb;
@@ -163,37 +163,37 @@ button.fp-copy-btn {
     font-size: 10.5px;
     min-height: 22px;
 }
-button.fp-copy-btn:hover {
+button.hk-copy-btn:hover {
     background-color: #303950;
     color: #ffffff;
 }
-.fp-code-view {
+.hk-code-view {
     font-family: "JetBrains Mono", "Fira Code", "Ubuntu Mono", monospace;
     font-size: 12px;
 }
-.fp-code-view text {
+.hk-code-view text {
     background-color: #11141c;
     color: #e6ebf5;
 }
-.fp-note {
+.hk-note {
     color: #7b87a1;
     font-size: 11px;
 }
-.fp-footer {
+.hk-footer {
     background-color: #1a1e29;
     border-top: 1px solid #2b3142;
     padding: 12px 20px;
 }
-.fp-timer {
+.hk-timer {
     color: #8f9bb5;
     font-size: 11.5px;
     font-family: monospace;
 }
-.fp-timer-urgent {
+.hk-timer-urgent {
     color: #f6c177;
     font-weight: 700;
 }
-button.fp-btn-deny {
+button.hk-btn-deny {
     background-image: none;
     background-color: #272d3d;
     color: #e6ebf5;
@@ -202,13 +202,13 @@ button.fp-btn-deny {
     padding: 8px 18px;
     font-weight: 600;
 }
-button.fp-btn-deny:hover {
+button.hk-btn-deny:hover {
     background-color: #323a4f;
 }
-button.fp-btn-deny:focus {
+button.hk-btn-deny:focus {
     border-color: #82b1ff;
 }
-button.fp-btn-approve {
+button.hk-btn-approve {
     background-image: none;
     background-color: #1f7a55;
     color: #ffffff;
@@ -217,10 +217,10 @@ button.fp-btn-approve {
     padding: 8px 18px;
     font-weight: 700;
 }
-button.fp-btn-approve:hover {
+button.hk-btn-approve:hover {
     background-color: #259165;
 }
-button.fp-btn-approve-high {
+button.hk-btn-approve-high {
     background-image: none;
     background-color: #a8283b;
     color: #ffffff;
@@ -229,7 +229,7 @@ button.fp-btn-approve-high {
     padding: 8px 18px;
     font-weight: 700;
 }
-button.fp-btn-approve-high:hover {
+button.hk-btn-approve-high:hover {
     background-color: #c23046;
 }
 """
@@ -262,7 +262,7 @@ class SudoApprovalWindow(Gtk.Window):
                 screen, provider, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION
             )
 
-        self.get_style_context().add_class("fp-sudo-window")
+        self.get_style_context().add_class("hk-sudo-window")
         self.set_default_size(680, 440 if high_risk else 380)
         self.set_position(Gtk.WindowPosition.CENTER)
         self.set_keep_above(True)
@@ -285,7 +285,7 @@ class SudoApprovalWindow(Gtk.Window):
 
         # ── Header Banner ─────────────────────────────────────────────────
         header = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
-        header.get_style_context().add_class("fp-header-high" if high_risk else "fp-header")
+        header.get_style_context().add_class("hk-header-high" if high_risk else "hk-header")
 
         icon_name = "dialog-warning" if high_risk else "dialog-password"
         icon = None
@@ -304,11 +304,11 @@ class SudoApprovalWindow(Gtk.Window):
         title_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
         title_lbl = Gtk.Label(label="Administrator Privilege Request")
         title_lbl.set_xalign(0.0)
-        title_lbl.get_style_context().add_class("fp-title")
+        title_lbl.get_style_context().add_class("hk-title")
 
         sub_lbl = Gtk.Label(label="HookerMCP is requesting root (uid 0) execution via OS authentication")
         sub_lbl.set_xalign(0.0)
-        sub_lbl.get_style_context().add_class("fp-subtitle")
+        sub_lbl.get_style_context().add_class("hk-subtitle")
 
         title_box.pack_start(title_lbl, False, False, 0)
         title_box.pack_start(sub_lbl, False, False, 0)
@@ -317,7 +317,7 @@ class SudoApprovalWindow(Gtk.Window):
         badge_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
         badge_box.set_valign(Gtk.Align.CENTER)
         badge = Gtk.Label(label="HIGH RISK" if high_risk else "ELEVATED")
-        badge.get_style_context().add_class("fp-badge-high" if high_risk else "fp-badge-elevated")
+        badge.get_style_context().add_class("hk-badge-high" if high_risk else "hk-badge-elevated")
         badge_box.pack_start(badge, False, False, 0)
         header.pack_end(badge_box, False, False, 0)
 
@@ -325,29 +325,29 @@ class SudoApprovalWindow(Gtk.Window):
 
         # ── Body ──────────────────────────────────────────────────────────
         body = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
-        body.get_style_context().add_class("fp-body")
+        body.get_style_context().add_class("hk-body")
         root.pack_start(body, True, True, 0)
 
         # Metadata summary card
         meta_card = Gtk.Grid(column_spacing=14, row_spacing=7)
-        meta_card.get_style_context().add_class("fp-meta-card")
+        meta_card.get_style_context().add_class("hk-meta-card")
 
         def _add_meta_row(row_idx: int, label_text: str, widget: Gtk.Widget) -> None:
             k = Gtk.Label(label=label_text)
             k.set_xalign(0.0)
             k.set_yalign(0.0)
-            k.get_style_context().add_class("fp-meta-key")
+            k.get_style_context().add_class("hk-meta-key")
             meta_card.attach(k, 0, row_idx, 1, 1)
             meta_card.attach(widget, 1, row_idx, 1, 1)
 
         ws_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
         ws_pill = Gtk.Label(label=workspace or "(unknown)")
-        ws_pill.get_style_context().add_class("fp-ws-pill")
+        ws_pill.get_style_context().add_class("hk-ws-pill")
         cwd_lbl = Gtk.Label(label=cwd)
         cwd_lbl.set_xalign(0.0)
         cwd_lbl.set_ellipsize(Pango.EllipsizeMode.MIDDLE)
         cwd_lbl.set_selectable(True)
-        cwd_lbl.get_style_context().add_class("fp-meta-mono")
+        cwd_lbl.get_style_context().add_class("hk-meta-mono")
         ws_row.pack_start(ws_pill, False, False, 0)
         ws_row.pack_start(cwd_lbl, True, True, 0)
         _add_meta_row(0, "WORKSPACE", ws_row)
@@ -358,7 +358,7 @@ class SudoApprovalWindow(Gtk.Window):
         reason_lbl.set_max_width_chars(68)
         reason_lbl.set_selectable(True)
         reason_lbl.set_hexpand(True)
-        reason_lbl.get_style_context().add_class("fp-meta-val")
+        reason_lbl.get_style_context().add_class("hk-meta-val")
         _add_meta_row(1, "REASON", reason_lbl)
 
         body.pack_start(meta_card, False, False, 0)
@@ -366,35 +366,35 @@ class SudoApprovalWindow(Gtk.Window):
         # High-risk warnings banner (optional)
         if warnings:
             warn_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
-            warn_box.get_style_context().add_class("fp-warn-card")
+            warn_box.get_style_context().add_class("hk-warn-card")
             w_hdr = Gtk.Label(label="⚠  High-Risk Patterns Detected")
             w_hdr.set_xalign(0.0)
-            w_hdr.get_style_context().add_class("fp-warn-title")
+            w_hdr.get_style_context().add_class("hk-warn-title")
             warn_box.pack_start(w_hdr, False, False, 0)
             for item in warnings:
                 w_lbl = Gtk.Label(label=f"•  {item}")
                 w_lbl.set_xalign(0.0)
                 w_lbl.set_line_wrap(True)
-                w_lbl.get_style_context().add_class("fp-warn-item")
+                w_lbl.get_style_context().add_class("hk-warn-item")
                 warn_box.pack_start(w_lbl, False, False, 0)
             body.pack_start(warn_box, False, False, 0)
 
         # Script viewer card
         code_frame = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
-        code_frame.get_style_context().add_class("fp-code-frame")
+        code_frame.get_style_context().add_class("hk-code-frame")
 
         code_bar = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
-        code_bar.get_style_context().add_class("fp-code-bar")
+        code_bar.get_style_context().add_class("hk-code-bar")
         code_lbl = Gtk.Label(label="SCRIPT TO RUN AS ROOT")
-        code_lbl.get_style_context().add_class("fp-code-label")
+        code_lbl.get_style_context().add_class("hk-code-label")
         line_count = max(1, len(command.splitlines()))
         unit = "line" if line_count == 1 else "lines"
         meta_lbl = Gtk.Label(label=f"bash  •  {line_count} {unit}")
-        meta_lbl.get_style_context().add_class("fp-code-meta")
+        meta_lbl.get_style_context().add_class("hk-code-meta")
 
         self._copy_btn = Gtk.Button(label="Copy")
         self._copy_btn.set_can_focus(False)
-        self._copy_btn.get_style_context().add_class("fp-copy-btn")
+        self._copy_btn.get_style_context().add_class("hk-copy-btn")
         self._copy_btn.connect("clicked", self._on_copy)
 
         code_bar.pack_start(code_lbl, False, False, 0)
@@ -438,7 +438,7 @@ class SudoApprovalWindow(Gtk.Window):
         view.set_right_margin(10)
         view.set_top_margin(8)
         view.set_bottom_margin(8)
-        view.get_style_context().add_class("fp-code-view")
+        view.get_style_context().add_class("hk-code-view")
 
         scrolled.add(view)
         code_frame.pack_start(scrolled, True, True, 0)
@@ -448,25 +448,25 @@ class SudoApprovalWindow(Gtk.Window):
             label="Note: HookerMCP pre-edit file snapshots do not cover arbitrary root shell changes."
         )
         note.set_xalign(0.0)
-        note.get_style_context().add_class("fp-note")
+        note.get_style_context().add_class("hk-note")
         body.pack_start(note, False, False, 0)
 
         # ── Footer Action Bar ─────────────────────────────────────────────
         footer = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
-        footer.get_style_context().add_class("fp-footer")
+        footer.get_style_context().add_class("hk-footer")
 
         self._timer_lbl = Gtk.Label(label=f"Auto-denies in {self._remaining}s")
-        self._timer_lbl.get_style_context().add_class("fp-timer")
+        self._timer_lbl.get_style_context().add_class("hk-timer")
         footer.pack_start(self._timer_lbl, False, False, 0)
 
         approve_btn = Gtk.Button(label="Approve & Authenticate →")
         approve_btn.get_style_context().add_class(
-            "fp-btn-approve-high" if high_risk else "fp-btn-approve"
+            "hk-btn-approve-high" if high_risk else "hk-btn-approve"
         )
         approve_btn.connect("clicked", self._on_approve)
 
         deny_btn = Gtk.Button(label="Deny (Esc)")
-        deny_btn.get_style_context().add_class("fp-btn-deny")
+        deny_btn.get_style_context().add_class("hk-btn-deny")
         deny_btn.connect("clicked", self._on_deny)
 
         footer.pack_end(approve_btn, False, False, 0)
@@ -496,7 +496,7 @@ class SudoApprovalWindow(Gtk.Window):
             return False
         self._timer_lbl.set_label(f"Auto-denies in {self._remaining}s")
         if self._remaining <= 10:
-            self._timer_lbl.get_style_context().add_class("fp-timer-urgent")
+            self._timer_lbl.get_style_context().add_class("hk-timer-urgent")
         return True
 
     def _on_key_press(self, _widget: Gtk.Widget, event: Gdk.EventKey) -> bool:

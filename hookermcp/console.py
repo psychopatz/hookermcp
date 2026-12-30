@@ -544,6 +544,7 @@ class TerminalActivityLogger:
         """Log structured MCP lifecycle/sync/ping RPC activity cleanly."""
         tag_map = {
             "connect": ("Conn  ", _GREEN),
+            "auth_prompt": ("Auth  ", _MAGENTA),
             "sync": ("Sync  ", _GRAY),
             "ping": ("Ping  ", _GRAY),
             "event": ("Event ", _GRAY),

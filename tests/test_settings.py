@@ -545,7 +545,7 @@ class TuiSettingsAndSuperAssistantLinkTests(unittest.TestCase):
         ws_json = json.dumps(
             {
                 "workspaces": [
-                    {"alias": "folderpass", "mode": "rw", "available": True},
+                    {"alias": "hookermcp", "mode": "rw", "available": True},
                     {"alias": "docs", "mode": "ro", "available": True},
                 ],
                 "safe_mode": False,
@@ -556,16 +556,16 @@ class TuiSettingsAndSuperAssistantLinkTests(unittest.TestCase):
         self.assertTrue(ev_ws.expandable)
         self.assertIn("2 ws", ev_ws.meta)
         ws_plain = _strip_ansi("\n".join(ev_ws.body_lines))
-        self.assertIn("folderpass", ws_plain)
+        self.assertIn("hookermcp", ws_plain)
         self.assertIn("docs", ws_plain)
         self.assertIn("[ro]", ws_plain)
 
         list_out = (
-            "Workspace 'folderpass' (mode=rw) path='folderpass' — 2 item(s)\n"
-            "[DIR]  folderpass/sub/\n"
-            "[FILE] folderpass/tui.py (85746 B)\n"
+            "Workspace 'hookermcp' (mode=rw) path='hookermcp' — 2 item(s)\n"
+            "[DIR]  hookermcp/sub/\n"
+            "[FILE] hookermcp/tui.py (85746 B)\n"
         )
-        ev_ls = logger._build_tui_event(2, "list_files", {"workspace": "folderpass", "path": "folderpass"}, list_out, False, 2.0)
+        ev_ls = logger._build_tui_event(2, "list_files", {"workspace": "hookermcp", "path": "hookermcp"}, list_out, False, 2.0)
         self.assertTrue(ev_ls.expandable)
         self.assertIn("2 items", ev_ls.meta)
         ls_plain = _strip_ansi("\n".join(ev_ls.body_lines))

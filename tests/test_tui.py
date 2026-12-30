@@ -191,7 +191,7 @@ class HookerTuiLayoutTests(unittest.TestCase):
             public_url="",
             pin_hint=self.secret_pin,
             workspaces=[
-                "folderpass",
+                "hookermcp",
                 "home",
                 "pbrainz",
                 "pbrainz-auth-backend",
@@ -215,7 +215,7 @@ class HookerTuiLayoutTests(unittest.TestCase):
         plain = _strip_ansi(tui._render_frame(100, 28))
 
         for alias in (
-            "folderpass",
+            "hookermcp",
             "home",
             "pbrainz",
             "pbrainz-auth-backend",
