@@ -17,6 +17,7 @@ if str(REPO_ROOT) not in sys.path:
 
 from folderpass.config import ServerSettings
 from folderpass.exposure import (
+    NGROK_STATIC_DOMAIN_GUIDE_URL,
     CloudflareQuickTunnelProvider,
     ExposureManager,
     LocalLoopbackProvider,
@@ -80,8 +81,10 @@ class _FakeCloudflareProvider(TunnelProvider):
 class _FakeNgrokProvider(TunnelProvider):
     name = "ngrok"
     label = "ngrok"
-    auth_mode = "oauth"
-    supports_rotate = False
+    auth_mode = "header"
+    supports_rotate = True
+    helper_url = NGROK_STATIC_DOMAIN_GUIDE_URL
+    helper_label = "ngrok static domain guide"
 
     def __init__(self) -> None:
         self.domain = ""
@@ -293,8 +296,20 @@ class ExposureRegistryAndAuthTests(unittest.TestCase):
                 self.assertEqual(started[0].provider, "ngrok")
                 self.assertTrue(started[0].is_active)
                 self.assertFalse(started[0].auto_copy)
+                self.assertEqual(started[0].auth_mode, "header")
+                self.assertTrue(started[0].supports_rotate)
+                self.assertEqual(started[0].helper_url, NGROK_STATIC_DOMAIN_GUIDE_URL)
+                self.assertTrue(started[0].token.startswith("fp_exp_"))
+                self.assertTrue(store.is_valid_bearer(f"Bearer {started[0].token}", request_host="demo-hub.ngrok-free.dev"))
                 self.assertEqual(started[0].mcp_url, "https://demo-hub.ngrok-free.dev/mcp")
                 self.assertIn("demo-hub.ngrok-free.dev", mgr1.active_hosts())
+
+                # Rotating ngrok revokes the old Bearer token and mints a fresh one
+                ng_rot = mgr1.rotate("ngrok", wait=True)
+                self.assertTrue(ng_rot.is_active)
+                self.assertNotEqual(ng_rot.token, started[0].token)
+                self.assertFalse(store.is_valid_bearer(f"Bearer {started[0].token}", request_host="demo-hub.ngrok-free.dev"))
+                self.assertTrue(store.is_valid_bearer(f"Bearer {ng_rot.token}", request_host="demo-hub.ngrok-free.dev"))
 
                 # Toggle Local/LAN autorun ON and persist to settings.json
                 mgr1.toggle_autorun("local")
@@ -352,11 +367,13 @@ class MultiIngressExposureServerTests(unittest.TestCase):
         self.lan_ip = None
         from folderpass.exposure import detect_lan_ipv4
         self.lan_ip = detect_lan_ipv4()
+        self.fake_ng = _FakeNgrokProvider()
         self.ctx.exposure = ExposureManager(
             local_url=f"http://127.0.0.1:{actual_port}",
             oauth_store=self.ctx.oauth,
             audit_logger=self.ctx.audit,
-            provider_factory=_fake_factory(self.fake_cf),
+            ngrok_domain="side-by-side.ngrok-free.dev",
+            provider_factory=_fake_factory(self.fake_cf, self.fake_ng),
             lan_listener_factory=self.ctx._start_lan_listener,
         )
         self._thread = threading.Thread(target=self.server.serve_forever, daemon=True)
@@ -611,10 +628,61 @@ class MultiIngressExposureServerTests(unittest.TestCase):
         )
         self.assertEqual(st_primary, 200)
 
+        # Enable ngrok (auth_mode='header') and Cloudflare side-by-side: host-bound Bearer tokens stay isolated
+        # AND health classification still distinguishes ngrok vs Cloudflare.
+        ng1 = self.ctx.exposure.enable("ngrok", wait=True)
+        cf2 = self.ctx.exposure.enable("cloudflare", wait=True)
+        self.assertTrue(ng1.is_active)
+        self.assertTrue(cf2.is_active)
+        self.assertEqual(ng1.auth_mode, "header")
+        self.assertEqual(cf2.auth_mode, "header")
+        self.assertTrue(ng1.token.startswith("fp_exp_"))
+        self.assertNotEqual(ng1.token, cf2.token)
+
+        st_ng_ok, _, _ = self._request(
+            "POST",
+            "/mcp",
+            body=json.dumps({"jsonrpc": "2.0", "id": 22, "method": "ping", "params": {}}),
+            headers={
+                "Authorization": f"Bearer {ng1.token}",
+                "Content-Type": "application/json",
+                "X-Forwarded-Host": ng1.host,
+            },
+        )
+        self.assertEqual(st_ng_ok, 200)
+        st_ng_cross, _, _ = self._request(
+            "POST",
+            "/mcp",
+            body=json.dumps({"jsonrpc": "2.0", "id": 23, "method": "ping", "params": {}}),
+            headers={
+                "Authorization": f"Bearer {ng1.token}",
+                "Content-Type": "application/json",
+                "X-Forwarded-Host": cf2.host,
+            },
+        )
+        self.assertEqual(st_ng_cross, 401)
+
+        st_cf_ok, _, _ = self._request(
+            "POST",
+            "/mcp",
+            body=json.dumps({"jsonrpc": "2.0", "id": 24, "method": "ping", "params": {}}),
+            headers={
+                "Authorization": f"Bearer {cf2.token}",
+                "Content-Type": "application/json",
+                "X-Forwarded-Host": cf2.host,
+            },
+        )
+        self.assertEqual(st_cf_ok, 200)
+
+        health_ids = {s.channel_id for s in self.ctx.health.snapshots()}
+        self.assertIn("ngrok", health_ids)
+        self.assertIn("cloudflare", health_ids)
+
 
 class TuiExposureInteractionTests(unittest.TestCase):
     def setUp(self) -> None:
         self.copied: list[str] = []
+        self.opened_urls: list[str] = []
 
         def fake_copy(text: str) -> tuple[bool, str]:
             self.copied.append(text)
@@ -643,6 +711,7 @@ class TuiExposureInteractionTests(unittest.TestCase):
             safe_mode=False,
             allow_sudo=True,
             clipboard_callback=fake_copy,
+            url_opener_callback=lambda u: (self.opened_urls.append(u) or True),
             exposure_manager=self.manager,
         )
 
@@ -671,13 +740,30 @@ class TuiExposureInteractionTests(unittest.TestCase):
         self.assertNotIn("+Cloudflare", frame_off)
         self.assertNotIn("+Local/LAN", frame_off)
 
-        # Autorun starts ngrok cleanly WITHOUT clobbering the user's clipboard
+        # Autorun starts ngrok cleanly WITHOUT clobbering the user's clipboard,
+        # and renders the standardized controls: 🗝 key + ↗ static-domain guide + ↻ rotate + ✕ revoke
         self.manager.start_autorun(wait=True)
         self.assertEqual(self.copied, [])
         frame_ng = _strip_ansi(self.tui._render_frame(110, 26))
         self.assertIn("ngrok", frame_ng)
         self.assertIn("https://swiss-hub.ngrok-free.dev/mcp", frame_ng)
         self.assertIn("★", frame_ng)
+        self.assertIn("🗝", frame_ng)
+        self.assertIn("↗", frame_ng)
+        self.assertIn("↻", frame_ng)
+        self.assertNotIn("Auth PIN", frame_ng)
+        ng_actions = {h[3] for h in self.tui._action_hitmap if h[3].endswith(":ngrok")}
+        self.assertEqual(
+            ng_actions,
+            {
+                "expose_copy_url:ngrok",
+                "expose_autorun:ngrok",
+                "expose_copy_key:ngrok",
+                "expose_open_helper:ngrok",
+                "expose_rotate:ngrok",
+                "expose_revoke:ngrok",
+            },
+        )
 
         # Local/LAN helper link is hidden while OFF to avoid clutter
         self.assertNotIn("expose_open_helper:local", {h[3] for h in self.tui._action_hitmap})
@@ -736,7 +822,10 @@ class TuiExposureInteractionTests(unittest.TestCase):
         self.assertTrue(self.tui._showing_banner())
         frame_overlay = _strip_ansi(self.tui._render_frame(110, 26))
         self.assertIn(cf1.mcp_url, frame_overlay)
-        self.assertIn("Key", frame_overlay)
+        self.assertIn("🗝", frame_overlay)
+        self.assertNotIn(" Key ", frame_overlay)
+        ng1 = self.manager.snapshot("ngrok")
+        self.assertNotIn(ng1.token, frame_overlay)
         self.assertNotIn(cf1.token, frame_overlay)
         self.assertIn(loc1.token, frame_overlay)
 
@@ -745,7 +834,26 @@ class TuiExposureInteractionTests(unittest.TestCase):
         self.tui._handle_click(0, ng_auto[1], ng_auto[0], is_press=True)
         self.assertFalse(self.manager.is_autorun("ngrok"))
 
-        # Click Cloudflare Key chip inside the overlay -> copies Cloudflare Bearer token
+        # Click ngrok 🗝 chip inside the overlay -> copies ngrok Bearer token
+        self.tui._render_frame(110, 26)
+        ng_key_hit = next(h for h in self.tui._action_hitmap if h[3] == "expose_copy_key:ngrok")
+        self.tui._handle_click(0, ng_key_hit[1], ng_key_hit[0], is_press=True)
+        self.assertEqual(self.copied[-1], ng1.token)
+
+        # Click ngrok ↗ chip inside the overlay -> opens ngrok static domain guide
+        ng_link_hit = next(h for h in self.tui._action_hitmap if h[3] == "expose_open_helper:ngrok")
+        self.tui._handle_click(0, ng_link_hit[1], ng_link_hit[0], is_press=True)
+        self.assertEqual(self.opened_urls[-1], NGROK_STATIC_DOMAIN_GUIDE_URL)
+
+        # Rotate ngrok inside the overlay -> revokes old Bearer token and mints a new one
+        ng_rot_hit = next(h for h in self.tui._action_hitmap if h[3] == "expose_rotate:ngrok")
+        self.tui._handle_click(0, ng_rot_hit[1], ng_rot_hit[0], is_press=True)
+        self._wait_active("ngrok", expected_token_not=ng1.token)
+        ng2 = self.manager.snapshot("ngrok")
+        self.assertNotEqual(ng2.token, ng1.token)
+        self.assertEqual(self.copied[-1], ng2.mcp_url)
+
+        # Click Cloudflare 🗝 chip inside the overlay -> copies Cloudflare Bearer token
         self.tui._render_frame(110, 26)
         key_hit = next(h for h in self.tui._action_hitmap if h[3] == "expose_copy_key:cloudflare")
         self.tui._handle_click(0, key_hit[1], key_hit[0], is_press=True)

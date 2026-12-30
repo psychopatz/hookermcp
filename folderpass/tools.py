@@ -35,6 +35,7 @@ from .batch import (
     MIN_REMAINING_WALL_SEC,
     MUTATING_TOOLS,
     READ_ONLY_TOOLS,
+    WARN_BATCH_MUTATING_PAYLOAD_CHARS,
     DriftGuard,
     OverflowStore,
     allocate_fair_budgets,
@@ -1465,7 +1466,7 @@ class ToolRegistry:
         self,
         raw_ops: Any,
         default_ws: str,
-    ) -> list[tuple[str, dict[str, Any]]]:
+    ) -> tuple[list[tuple[str, dict[str, Any]]], int]:
         """Validate every operation up front before op #1 executes (zero partial mutations on bad batches)."""
         if not isinstance(raw_ops, list) or not raw_ops:
             raise ToolExecutionError("'operations' must be a non-empty array of {tool, args?} objects")
@@ -1545,11 +1546,11 @@ class ToolRegistry:
         )
         if total_mutating_chars > MAX_BATCH_MUTATING_PAYLOAD_CHARS:
             raise ToolExecutionError(
-                f"Batch mutating payload is {total_mutating_chars} chars (limit is {MAX_BATCH_MUTATING_PAYLOAD_CHARS}); "
-                "call `write_file` or large `replace_in_file` operations standalone to avoid nested-JSON truncation."
+                f"Batch mutating payload is {total_mutating_chars} chars (safety limit is {MAX_BATCH_MUTATING_PAYLOAD_CHARS}); "
+                "split into standalone `write_file` or `replace_in_file` calls."
             )
 
-        return normalized
+        return normalized, total_mutating_chars
 
     @staticmethod
     def _preflight_local_op_args(idx: int, tool_name: str, op_args: Mapping[str, Any]) -> None:
@@ -1634,7 +1635,7 @@ class ToolRegistry:
 
     def _tool_batch_ops(self, args: dict[str, Any]) -> tuple[str, bool]:
         default_ws = str(args.get("workspace") or "").strip()
-        ops = self._preflight_batch_ops(args.get("operations"), default_ws)
+        ops, total_mutating_chars = self._preflight_batch_ops(args.get("operations"), default_ws)
 
         raw_budget = args.get("max_response_chars", self.max_batch_chars)
         max_chars = max(MIN_BATCH_CHARS, min(int(raw_budget), HARD_MAX_BATCH_CHARS))
@@ -1840,6 +1841,11 @@ class ToolRegistry:
         )
         if snap_ids:
             header += f"\nSnapshots: {len(snap_ids)} file(s) — rollback all with `folderpass undo --batch {batch_id}`"
+        if total_mutating_chars > WARN_BATCH_MUTATING_PAYLOAD_CHARS:
+            header += (
+                f"\n[FolderPass note: large mutating batch ({total_mutating_chars:,} chars) succeeded — "
+                "prefer standalone `write_file` or large `replace_in_file` calls for very large payloads to reduce nested-JSON truncation risk.]"
+            )
 
         output = header + "\n" + "\n".join(manifest_lines) + "\n\n" + body_str
         all_failed = ok_count == 0 and err_count > 0

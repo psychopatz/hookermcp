@@ -376,6 +376,8 @@ class FolderPassRequestHandler(http.server.BaseHTTPRequestHandler):
         req_host = normalize_host(self._request_host())
         local_snap = self.ctx.exposure.snapshot("local")
         local_lan_ip = local_snap.host if local_snap.is_active else ""
+        cf_snap = self.ctx.exposure.snapshot("cloudflare")
+        cf_hosts = {cf_snap.host} if (cf_snap.is_active and cf_snap.host) else set()
         ngrok_snap = self.ctx.exposure.snapshot("ngrok")
         ngrok_hosts = {ngrok_snap.host} if (ngrok_snap.is_active and ngrok_snap.host) else set()
         if not ngrok_hosts and self.ctx.settings.public_url:
@@ -386,7 +388,7 @@ class FolderPassRequestHandler(http.server.BaseHTTPRequestHandler):
             path=raw_path,
             peer_ip=peer_ip,
             request_host=req_host,
-            active_cloudflare_hosts=self.ctx.exposure.active_hosts(auth_modes=("header",)),
+            active_cloudflare_hosts=cf_hosts,
             active_ngrok_hosts=ngrok_hosts,
             local_lan_ip=local_lan_ip,
         )

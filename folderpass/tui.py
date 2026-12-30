@@ -32,7 +32,7 @@ from typing import Any, Callable
 import webbrowser
 
 from .config import EDITABLE_SETTINGS, SETTINGS_BY_KEY, parse_setting_value
-from .exposure import SUPERASSISTANT_SEARCH_URL
+from .exposure import NGROK_STATIC_DOMAIN_GUIDE_URL, SUPERASSISTANT_SEARCH_URL
 
 _ALT_ON = "\033[?1049h"
 _ALT_OFF = "\033[?1049l"
@@ -511,7 +511,7 @@ class FolderPassTUI:
                         elif auth_mode == "oauth":
                             msg = f"{snap.label} ready — Copied URL (click PIN for OAuth)"
                         else:
-                            msg = f"{snap.label} ready — Copied URL (click Key for Bearer)"
+                            msg = f"{snap.label} ready — Copied URL (click 🗝 for Bearer)"
                         self._set_status(msg, tone="ok", ttl_sec=5.0)
                     else:
                         self._set_status(f"{snap.label} ready (clipboard unavailable)", tone="warn", ttl_sec=5.0)
@@ -611,14 +611,17 @@ class FolderPassTUI:
             self._confirm_undo = False
             snap = self._exposure_snapshot(prov)
             url = str(getattr(snap, "helper_url", "") or "")
-            lbl = str(getattr(snap, "helper_label", "") or "MCP SuperAssistant")
+            lbl = str(getattr(snap, "helper_label", "") or ("ngrok static domain guide" if prov == "ngrok" else "MCP SuperAssistant"))
             if not url and prov == "local":
                 url = SUPERASSISTANT_SEARCH_URL
+            elif not url and prov == "ngrok":
+                url = NGROK_STATIC_DOMAIN_GUIDE_URL
             if not url:
                 self._set_status("No download link configured", tone="warn")
                 return
             if self._open_url_fn(url):
-                self._set_status(f"Opening {lbl} search in browser…", tone="ok", ttl_sec=4.0)
+                open_msg = f"Opening {lbl} search in browser…" if prov == "local" else f"Opening {lbl} in browser…"
+                self._set_status(open_msg, tone="ok", ttl_sec=4.0)
             else:
                 ok, _via = self._copy_fn(url)
                 self._set_status(
@@ -1477,26 +1480,6 @@ class FolderPassTUI:
                 cur_off += len(lbl)
             return _row(f"{t_clip}{' ' * gap}{''.join(tail_parts)}")
 
-        def _make_pin_row(card_row_idx: int) -> str:
-            if compact_col:
-                prefix = f"  {_GRAY}PIN{_RESET}{_BG_BANNER} "
-                pin_chip = f" {mask_pin(self._pin_hint)} "
-                vis_off = _visible_len(prefix)
-                if vis_off + len(pin_chip) <= inner_w - 1:
-                    banner_hits.append((card_row_idx, vis_off, len(pin_chip), "copy_pin"))
-                hint = f" {_GRAY}[p]{_RESET}{_BG_BANNER}" if inner_w >= 24 else ""
-                return _row(f"{prefix}{_BG_CHIP}{pin_chip}{_RESET}{_BG_BANNER}{hint}")
-            prefix = f"  {_GRAY}{'Auth PIN':<{col_w}}{_RESET}{_BG_BANNER} "
-            pin_chip = f" {mask_pin(self._pin_hint)} "
-            vis_off = _visible_len(prefix)
-            banner_hits.append((card_row_idx, vis_off, len(pin_chip), "copy_pin"))
-            hint_full = f"  {_GRAY}(click or [p] to copy){_RESET}{_BG_BANNER}"
-            hint_short = f"  {_GRAY}[p] copy{_RESET}{_BG_BANNER}"
-            hint = hint_full if vis_off + len(pin_chip) + _visible_len(hint_full) <= inner_w - 1 else (
-                hint_short if vis_off + len(pin_chip) + _visible_len(hint_short) <= inner_w - 1 else ""
-            )
-            return _row(f"{prefix}{_BG_CHIP}{pin_chip}{_RESET}{_BG_BANNER}{hint}")
-
         def _make_external_row(card_row_idx: int) -> str:
             lbl = "ngrok" if "ngrok" in self._public_url.lower() else "Tunnel"
             if inner_w < 38:
@@ -1588,9 +1571,11 @@ class FolderPassTUI:
                 helper_url = str(getattr(exp_item, "helper_url", "") or "")
                 if not helper_url and prov == "local":
                     helper_url = SUPERASSISTANT_SEARCH_URL
+                elif not helper_url and prov == "ngrok":
+                    helper_url = NGROK_STATIC_DOMAIN_GUIDE_URL
                 tail: list[tuple[str, str, str]] = []
                 if has_key and not ultra:
-                    tail.append((" Key " if not tight else "K", _BG_CHIP, f"expose_copy_key:{prov}"))
+                    tail.append((" 🗝 " if not tight else "🗝", _BG_CHIP, f"expose_copy_key:{prov}"))
                 if helper_url and not ultra:
                     tail.append((" ↗ " if not tight else "↗", _BG_CHIP_CF_OFF, f"expose_open_helper:{prov}"))
                 if has_rot and not ultra:
@@ -1639,8 +1624,8 @@ class FolderPassTUI:
         has_endpoints = has_ext or bool(exp_list)
         ep_rows_count = (1 if has_ext else 0) + len(exp_list)
 
-        show_hint = body_h >= (10 if has_endpoints else 8)
-        fixed_rows = 5 + (1 + ep_rows_count if has_endpoints else 0) + (2 if show_hint else 0) + 1
+        show_hint = body_h >= (9 if has_endpoints else 7)
+        fixed_rows = 4 + (1 + ep_rows_count if has_endpoints else 0) + (2 if show_hint else 0) + 1
 
         mount_styled = [m[0] for m in mount_entries]
         mcp_styled = [m[0] for m in mcp_entries]
@@ -1671,7 +1656,6 @@ class FolderPassTUI:
         card.append(_make_title_row(len(card)))
         card.append(sep)
         card.append(_make_mode_row(len(card)))
-        card.append(_make_pin_row(len(card)))
         card.extend(
             _pack_labeled_items(
                 f"Mounts ({len(mount_styled)})",
@@ -1702,12 +1686,12 @@ class FolderPassTUI:
         if show_hint:
             card.append(sep)
             if has_logs:
-                h_full = f"  {_GREEN}●{_RESET}{_BG_BANNER} {_GRAY}Click Mode/URL/PIN · ▶ start · ★ auto · ↗ ext · ↻ rotate · ⚙ [g] · Esc logs{_RESET}{_BG_BANNER}"
-                h_mid = f"  {_GREEN}●{_RESET}{_BG_BANNER} {_GRAY}Click Mode/URL/PIN · ▶ · ★ · ↗ · ↻ · ⚙ [g] · Esc logs{_RESET}{_BG_BANNER}"
+                h_full = f"  {_GREEN}●{_RESET}{_BG_BANNER} {_GRAY}Click Mode/URL · ▶ start · ★ auto · 🗝 key · ↗ ext · ↻ rotate · ⚙ [g] · Esc logs{_RESET}{_BG_BANNER}"
+                h_mid = f"  {_GREEN}●{_RESET}{_BG_BANNER} {_GRAY}Click Mode/URL · ▶ · ★ · 🗝 · ↗ · ↻ · ⚙ [g] · Esc logs{_RESET}{_BG_BANNER}"
                 h_short = f"  {_GREEN}●{_RESET}{_BG_BANNER} {_GRAY}Click copy · [g] settings · Esc logs{_RESET}{_BG_BANNER}"
             else:
-                h_full = f"  {_GREEN}●{_RESET}{_BG_BANNER} Waiting for MCP calls…  {_GRAY}(Click Mode/Sudo · ▶ · ★ · ↗ ext · ↻ · ⚙ [g]){_RESET}{_BG_BANNER}"
-                h_mid = f"  {_GREEN}●{_RESET}{_BG_BANNER} Waiting for MCP calls…  {_GRAY}(▶ · ★ · ↗ · ↻ · ⚙ [g]){_RESET}{_BG_BANNER}"
+                h_full = f"  {_GREEN}●{_RESET}{_BG_BANNER} Waiting for MCP calls…  {_GRAY}(Click Mode/Sudo · ▶ · ★ · 🗝 · ↗ ext · ↻ · ⚙ [g]){_RESET}{_BG_BANNER}"
+                h_mid = f"  {_GREEN}●{_RESET}{_BG_BANNER} Waiting for MCP calls…  {_GRAY}(▶ · ★ · 🗝 · ↗ · ↻ · ⚙ [g]){_RESET}{_BG_BANNER}"
                 h_short = f"  {_GREEN}●{_RESET}{_BG_BANNER} {_GRAY}Waiting for calls…{_RESET}{_BG_BANNER}"
             if _visible_len(h_full) <= inner_w - 1:
                 hint_line = h_full

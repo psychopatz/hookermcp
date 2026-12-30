@@ -14,6 +14,8 @@ if str(REPO_ROOT) not in sys.path:
 
 from folderpass.audit import AuditLogger
 from folderpass.batch import (
+    MAX_BATCH_MUTATING_PAYLOAD_CHARS,
+    WARN_BATCH_MUTATING_PAYLOAD_CHARS,
     DriftGuard,
     OverflowStore,
     allocate_fair_budgets,
@@ -21,7 +23,7 @@ from folderpass.batch import (
     truncate_line_aligned,
 )
 from folderpass.config import WorkspaceConfigLoader, WorkspaceSpec
-from folderpass.console import TerminalActivityLogger
+from folderpass.console import TerminalActivityLogger, _parse_batch_manifest
 from folderpass.redactor import SecretRedactor
 from folderpass.snapshots import SnapshotStore
 from folderpass.tools import ToolRegistry
@@ -461,20 +463,45 @@ class BatchToolIntegrationTests(unittest.TestCase):
         self.assertIn("unexpected 'content' key", text_bad)
         self.assertFalse((self.rw_dir / "preflight_should_not_exist").exists())
 
-        # 2) Oversized mutating batch (> MAX_BATCH_MUTATING_PAYLOAD_CHARS) rejected atomically
+        # 2) Large mutating batch (> WARN_BATCH_MUTATING_PAYLOAD_CHARS, <= MAX_BATCH_MUTATING_PAYLOAD_CHARS)
+        #    succeeds with a non-blocking note instead of throwing away valid parsed work.
+        warn_chunk = (WARN_BATCH_MUTATING_PAYLOAD_CHARS // 2) + 6_000
+        text_warn, err_warn = self.reg.execute(
+            "batch_ops",
+            {
+                "workspace": "rw",
+                "operations": [
+                    {"tool": "create_directory", "args": {"path": "large_ok_dir"}},
+                    {"tool": "write_file", "args": {"path": "large_ok_dir/f1.md", "content": "A" * warn_chunk}},
+                    {"tool": "write_file", "args": {"path": "large_ok_dir/f2.md", "content": "B" * warn_chunk}},
+                ],
+            },
+        )
+        self.assertFalse(err_warn)
+        self.assertIn("[FolderPass note: large mutating batch", text_warn)
+        self.assertIn("standalone", text_warn)
+        self.assertTrue((self.rw_dir / "large_ok_dir" / "f1.md").exists())
+        self.assertTrue((self.rw_dir / "large_ok_dir" / "f2.md").exists())
+        hdr, _snap, rows = _parse_batch_manifest(text_warn)
+        self.assertTrue(hdr.startswith("BATCH "))
+        self.assertEqual(len(rows), 3)
+
+        # 3) Extreme mutating batch (> MAX_BATCH_MUTATING_PAYLOAD_CHARS safety ceiling) rejected atomically
+        huge_chunk = (MAX_BATCH_MUTATING_PAYLOAD_CHARS // 2) + 1_000
         text_big, err_big = self.reg.execute(
             "batch_ops",
             {
                 "workspace": "rw",
                 "operations": [
                     {"tool": "create_directory", "args": {"path": "oversized_should_not_exist"}},
-                    {"tool": "write_file", "args": {"path": "f1.md", "content": "A" * 13_000}},
-                    {"tool": "write_file", "args": {"path": "f2.md", "content": "B" * 13_000}},
+                    {"tool": "write_file", "args": {"path": "f1.md", "content": "A" * huge_chunk}},
+                    {"tool": "write_file", "args": {"path": "f2.md", "content": "B" * huge_chunk}},
                 ],
             },
         )
         self.assertTrue(err_big)
         self.assertIn("Batch mutating payload", text_big)
+        self.assertIn("safety limit", text_big)
         self.assertIn("standalone", text_big)
         self.assertFalse((self.rw_dir / "oversized_should_not_exist").exists())
         self.assertFalse((self.rw_dir / "f1.md").exists())

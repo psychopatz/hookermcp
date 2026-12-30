@@ -38,14 +38,14 @@ class FolderPassTuiLayoutTests(unittest.TestCase):
         self.assertNotIn(self.secret_pin, masked)
         self.assertEqual(masked, "••••••••")
 
-    def test_empty_state_shows_clean_banner_visible_url_and_masked_pin(self) -> None:
+    def test_empty_state_shows_clean_banner_visible_url_and_omits_redundant_pin_row(self) -> None:
         frame = self.tui._render_frame(100, 24)
         plain = _strip_ansi(frame)
-        # URL is visible openly inside the banner; PIN is masked inside the banner
+        # URL is visible openly inside the banner; redundant Auth PIN row is omitted and PIN is never leaked
         self.assertIn(self.public_url + "/mcp", plain)
         self.assertNotIn(self.secret_pin, plain)
-        self.assertIn("Auth PIN", plain)
-        self.assertIn("••••••••", plain)
+        self.assertNotIn("Auth PIN", plain)
+        self.assertNotIn("••••••••", plain)
         # Banner shows cleanly when empty, with clickable Hub in top bar and decluttered footer (no [b] Hub)
         self.assertIn("F O L D E R P A S S", plain)
         self.assertIn("Hub", plain.splitlines()[0])
@@ -55,25 +55,21 @@ class FolderPassTuiLayoutTests(unittest.TestCase):
         self.assertNotIn("✎", plain)
 
         actions = {action for _r, _c1, _c2, action in self.tui._action_hitmap}
-        self.assertTrue({"toggle_banner", "copy_url", "copy_pin", "toggle_select", "toggle_filter", "clear"} <= actions)
+        self.assertTrue({"toggle_banner", "copy_url", "toggle_select", "toggle_filter", "clear"} <= actions)
+        self.assertNotIn("copy_pin", actions)
 
-    def test_click_top_bar_url_and_pin_copy_real_values(self) -> None:
+    def test_click_top_bar_url_and_keyboard_shortcuts_copy_real_values(self) -> None:
         frame = _strip_ansi(self.tui._render_frame(100, 24))
-        # Row 1 is streamlined (FolderPass brand + Hub toggle); URL & PIN live cleanly inside the banner overlay
+        # Row 1 is streamlined (FolderPass brand + Hub toggle); URL lives cleanly inside the banner overlay
         self.assertIn("ngrok", frame)
-        self.assertIn("Auth PIN", frame)
+        self.assertNotIn("Auth PIN", frame)
 
         r_u, c1_u, _c2_u, _ = next(h for h in self.tui._action_hitmap if h[0] > 1 and h[3] == "copy_url")
         self.tui._handle_click(0, c1_u, r_u, is_press=True)
         self.assertEqual(self.copied[-1], self.public_url + "/mcp")
         self.assertEqual(self.tui._status_msg, "Copied URL")
 
-        r_p, c1_p, _c2_p, _ = next(h for h in self.tui._action_hitmap if h[0] > 1 and h[3] == "copy_pin")
-        self.tui._handle_click(0, c1_p, r_p, is_press=True)
-        self.assertEqual(self.copied[-1], self.secret_pin)
-        self.assertEqual(self.tui._status_msg, "Copied PIN")
-
-        # Keyboard shortcuts 'y' and 'p' also copy URL & PIN
+        # Keyboard shortcuts 'y' and 'p' copy URL & PIN
         self.tui._process_input("y")
         self.assertEqual(self.copied[-1], self.public_url + "/mcp")
         self.tui._process_input("p")
@@ -265,13 +261,14 @@ class FolderPassTuiLayoutTests(unittest.TestCase):
                 provider="ngrok",
                 label="ngrok",
                 state="active",
-                auth_mode="oauth",
-                supports_rotate=False,
+                auth_mode="header",
+                supports_rotate=True,
                 autorun=True,
                 public_url="https://aimlessly-ecdysial-serina.ngrok-free.dev",
                 mcp_url="https://aimlessly-ecdysial-serina.ngrok-free.dev/mcp",
                 display_url="https://aimlessly-ecdysial-serina.ngrok-free.dev/mcp",
                 host="aimlessly-ecdysial-serina.ngrok-free.dev",
+                token="ng_tok_123456",
             ),
             ExposureSnapshot(
                 provider="cloudflare",

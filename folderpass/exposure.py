@@ -35,6 +35,7 @@ _NGROK_URL_RE = re.compile(r"\burl=(https://[^\s\"']+)", re.IGNORECASE)
 _LOOPBACK_HOSTS = frozenset({"127.0.0.1", "localhost", "::1"})
 _DEFAULT_PROVIDER_ORDER = ("ngrok", "cloudflare", "local")
 SUPERASSISTANT_SEARCH_URL = "https://www.google.com/search?q=MCP+SuperAssistant+github"
+NGROK_STATIC_DOMAIN_GUIDE_URL = "https://ngrok.com/blog/free-static-domains-ngrok-users"
 
 
 def _terminate_process_group(proc: subprocess.Popen[Any], timeout_sec: float = 2.0) -> None:
@@ -277,12 +278,14 @@ def list_exposure_providers() -> list[str]:
 
 @register_exposure_provider
 class NgrokTunnelProvider(TunnelProvider):
-    """Managed ngrok HTTPS tunnel using FolderPass OAuth 2.1 + PIN authentication."""
+    """Managed ngrok HTTPS tunnel using host-bound Bearer header authentication."""
 
     name = "ngrok"
     label = "ngrok"
-    auth_mode = "oauth"
-    supports_rotate = False
+    auth_mode = "header"
+    supports_rotate = True
+    helper_url = NGROK_STATIC_DOMAIN_GUIDE_URL
+    helper_label = "ngrok static domain guide"
 
     def __init__(self) -> None:
         self._domain: str = ""
